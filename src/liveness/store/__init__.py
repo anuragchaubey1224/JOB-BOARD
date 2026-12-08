@@ -11,12 +11,19 @@ from liveness.store.memory import InMemoryLivenessCache, ReadOnlyStore, Unavaila
 from liveness.store.migrate import MigrationError, apply_all
 from liveness.store.pg import PostgresLivenessStore
 from liveness.store.pg import connect as connect_postgres
-from liveness.store.ports import Freshness, LivenessCache, LivenessStore, VerdictApplied
+from liveness.store.ports import (
+    CacheNotReady,
+    Freshness,
+    LivenessCache,
+    LivenessStore,
+    VerdictApplied,
+)
 from liveness.store.redis_cache import RedisLivenessCache
 from liveness.store.redis_cache import connect as connect_redis
 from liveness.store.writer import LivenessWriter
 
 __all__ = [
+    "CacheNotReady",
     "Freshness",
     "InMemoryLivenessCache",
     "LivenessCache",

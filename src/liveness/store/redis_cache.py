@@ -20,7 +20,7 @@ from redis.asyncio import Redis
 
 from liveness.domain.enums import Liveness
 from liveness.domain.models import JobVerdict
-from liveness.store.ports import Freshness
+from liveness.store.ports import CacheNotReady, Freshness
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,10 @@ class RedisLivenessCache:
     def __init__(self, client: Redis, *, closed_set_key: str = "closed:v1") -> None:
         self._redis = client
         self._closed = closed_set_key
+        # Set when the closed set has been built from truth, and lost whenever
+        # Redis is.  Without it a restarted cache reports every job as open and
+        # nothing falls back, because answering wrongly is not an error.
+        self._ready = f"{closed_set_key}:ready"
 
     # -- read path ------------------------------------------------------- #
 
@@ -52,7 +56,16 @@ class RedisLivenessCache:
         """
         if not job_keys:
             return set()
-        flags = await self._redis.smismember(self._closed, list(job_keys))
+
+        # Two commands, one round trip. Checking readiness separately would
+        # double the cost of the only call on the render path.
+        async with self._redis.pipeline(transaction=False) as pipe:
+            pipe.exists(self._ready)
+            pipe.smismember(self._closed, list(job_keys))
+            ready, flags = await pipe.execute()
+
+        if not ready:
+            raise CacheNotReady(f"{self._closed} has not been built from truth")
         return {key for key, is_closed in zip(job_keys, flags, strict=True) if is_closed}
 
     async def freshness(self, job_keys: Sequence[str]) -> dict[str, Freshness]:
@@ -112,10 +125,16 @@ class RedisLivenessCache:
         scratch = f"{self._closed}:rebuilding"
         await self._redis.delete(scratch)
         if not job_keys:
-            # RENAME needs a source key; an empty rebuild is a deletion.
+            # RENAME needs a source key; an empty rebuild is a deletion. An
+            # empty closed set is a legitimate state — it is only indis-
+            # tinguishable from a cold one without the readiness marker.
             await self._redis.delete(self._closed)
-            return
-        for start in range(0, len(job_keys), 10_000):
-            await self._redis.sadd(scratch, *job_keys[start : start + 10_000])
-        await self._redis.rename(scratch, self._closed)
+        else:
+            for start in range(0, len(job_keys), 10_000):
+                await self._redis.sadd(scratch, *job_keys[start : start + 10_000])
+            await self._redis.rename(scratch, self._closed)
+
+        # Last, and only here. A `publish` does not make the cache ready: one
+        # correct member says nothing about the other million.
+        await self._redis.set(self._ready, datetime.now(UTC).isoformat())
         logger.info("rebuilt %s with %d members", self._closed, len(job_keys))

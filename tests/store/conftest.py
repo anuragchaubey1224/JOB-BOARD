@@ -1,89 +1,20 @@
-"""Fixtures for storage tests.
+"""Seeding for storage tests.
 
-Function-scoped and torn down each time.  A session-scoped pool would be faster
-and would also share an event loop across tests, which is the usual way an
-async suite starts failing in an order-dependent way that nobody can reproduce.
-
-Tables are truncated rather than dropped: migrations run once, so what the
-tests exercise is the schema as it is actually created, not one rebuilt a
-hundred times by a different path than production uses.
+The infrastructure fixtures (`pool`, `store`, `redis_cache`) live in
+`tests/conftest.py` so the gate tests can use them too.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
-import asyncpg
 import pytest
-from redis.asyncio import Redis
 
-from liveness.config import Settings
 from liveness.domain.enums import ProbeKind, SourceClass
 from liveness.domain.models import Job, Listing
 from liveness.store.pg import PostgresLivenessStore
-from liveness.store.redis_cache import RedisLivenessCache
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
-
-_TABLES = (
-    "probe_log",
-    "user_report",
-    "deck_item",
-    "job_liveness",
-    "listing_liveness",
-    "job",
-    "source_policy",
-)
-
-
-@pytest.fixture
-def settings() -> Settings:
-    return Settings(_env_file=None)
-
-
-@pytest.fixture
-async def pool(settings: Settings) -> AsyncIterator[asyncpg.Pool]:
-    try:
-        created = await asyncpg.create_pool(settings.store.postgres_dsn, min_size=1, max_size=8)
-    except OSError as exc:  # pragma: no cover - depends on the machine
-        pytest.skip(f"postgres unavailable: {exc}. Run `make up`.")
-    assert created is not None
-    try:
-        yield created
-    finally:
-        await created.close()
-
-
-@pytest.fixture
-async def store(pool: asyncpg.Pool) -> AsyncIterator[PostgresLivenessStore]:
-    instance = PostgresLivenessStore(pool)
-    await instance.migrate()
-    await pool.execute(f"TRUNCATE {', '.join(_TABLES)} RESTART IDENTITY CASCADE")
-    yield instance
-
-
-@pytest.fixture
-async def redis_client(settings: Settings) -> AsyncIterator[Redis]:
-    client = Redis.from_url(settings.store.redis_url, decode_responses=True)
-    try:
-        await client.ping()
-    except Exception as exc:  # pragma: no cover - depends on the machine
-        await client.aclose()
-        pytest.skip(f"redis unavailable: {exc}. Run `make up`.")
-    await client.flushdb()
-    try:
-        yield client
-    finally:
-        await client.aclose()
-
-
-@pytest.fixture
-async def redis_cache(redis_client: Redis) -> RedisLivenessCache:
-    return RedisLivenessCache(redis_client, closed_set_key="closed:test")
-
-
-# --------------------------------------------------------------- seeding
 
 
 @pytest.fixture
@@ -91,7 +22,8 @@ async def seeded(store: PostgresLivenessStore) -> dict[str, object]:
     """One job with three listings: a Greenhouse feed and two aggregators.
 
     The shape the rollup's headline claim is about — one authoritative source
-    and several that only echo it.
+    and several that only echo it. The hazards are the measured ones: a
+    Greenhouse posting outlives an Unstop posting by two orders of magnitude.
     """
     await store.upsert_source_policy(
         "greenhouse",

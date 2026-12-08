@@ -24,17 +24,23 @@ from datetime import UTC, datetime
 
 from liveness.domain.enums import Liveness
 from liveness.domain.models import JobVerdict
-from liveness.store.ports import Freshness
+from liveness.store.ports import CacheNotReady, Freshness
 
 
 class InMemoryLivenessCache:
     """Implements `ports.LivenessCache`."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, ready: bool = True) -> None:
         self._closed: set[str] = set()
         self._live: dict[str, Freshness] = {}
+        # Defaults to ready because a test double is constructed with intent,
+        # unlike a Redis that came back from a restart. `ready=False` is how
+        # the cold-cache path is exercised.
+        self._is_ready = ready
 
     async def closed_among(self, job_keys: Sequence[str]) -> set[str]:
+        if not self._is_ready:
+            raise CacheNotReady("in-memory cache has not been built from truth")
         return {key for key in job_keys if key in self._closed}
 
     async def freshness(self, job_keys: Sequence[str]) -> dict[str, Freshness]:
@@ -49,6 +55,7 @@ class InMemoryLivenessCache:
 
     async def rebuild_closed(self, job_keys: Sequence[str]) -> None:
         self._closed = set(job_keys)
+        self._is_ready = True
 
 
 class ReadOnlyStore:

@@ -15,6 +15,7 @@ import pytest
 from liveness.domain.enums import Liveness, RollupRule
 from liveness.domain.models import JobVerdict
 from liveness.store.memory import InMemoryLivenessCache
+from liveness.store.ports import CacheNotReady
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
@@ -32,14 +33,50 @@ UNCERTAIN = JobVerdict(state=Liveness.UNCERTAIN, rule=RollupRule.NO_EVIDENCE)
     ]
 )
 def cache(request: pytest.FixtureRequest):
-    """Marking only the redis parameter keeps `make test` runnable with nothing
-    running, while `make test-int` exercises both."""
+    """A cache as it comes up: reachable, not yet built from truth.
+
+    Marking only the redis parameter keeps `make test` runnable with nothing
+    running, while `make test-int` exercises both.
+    """
     if request.param == "memory":
-        return InMemoryLivenessCache()
+        return InMemoryLivenessCache(ready=False)
     return request.getfixturevalue("redis_cache")
 
 
+class TestColdCache:
+    """The state a cache is in after a restart, and the one that is easiest to
+    get wrong, because it does not look like a failure."""
+
+    async def test_a_cold_cache_refuses_to_answer(self, cache) -> None:
+        """The sharpest thing the two implementations must agree on.
+
+        An empty closed set and an unknown one look identical, and only one of
+        them means "no jobs are closed". A cache that answers "nothing is
+        closed" after a restart is not unavailable — it is confidently wrong,
+        and nothing falls back, because answering wrongly is not an error.
+        """
+        with pytest.raises(CacheNotReady):
+            await cache.closed_among(["job1"])
+
+    async def test_publishing_one_verdict_does_not_make_it_ready(self, cache) -> None:
+        """One correct member says nothing about the other million."""
+        await cache.publish("job1", CLOSED)
+        with pytest.raises(CacheNotReady):
+            await cache.closed_among(["job1"])
+
+    async def test_an_empty_rebuild_is_a_legitimate_state(self, cache) -> None:
+        """Nothing closed yet is a real answer, and after a rebuild the cache
+        is entitled to give it."""
+        await cache.rebuild_closed([])
+        assert await cache.closed_among(["job1"]) == set()
+
+
 class TestCacheContract:
+    @pytest.fixture(autouse=True)
+    async def _built(self, cache) -> None:
+        """Production builds the cache from truth at startup; so does this."""
+        await cache.rebuild_closed([])
+
     async def test_an_unknown_key_is_not_closed(self, cache) -> None:
         """Absence from the closed set means "not known to be closed", and the
         gate must show it. Failing closed here would empty decks whenever the

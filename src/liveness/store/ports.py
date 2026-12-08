@@ -28,6 +28,19 @@ from liveness.domain.enums import Liveness
 from liveness.domain.models import Job, JobVerdict, Listing, Verdict
 
 
+class CacheNotReady(RuntimeError):
+    """The cache is reachable but has not been populated from truth.
+
+    The distinction this exists for is the one the whole system is built on,
+    turned inward: an empty closed set and an unknown closed set look
+    identical, and only one of them means "no jobs are closed".  A cache that
+    answers "nothing is closed" after a restart is not unavailable — it is
+    confidently wrong, which is worse, because no fallback triggers.
+
+    Three states, never two (principle P3), applied to the cache itself.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class VerdictApplied:
     """What one `apply_verdict` call did.
@@ -128,7 +141,11 @@ class LivenessCache(Protocol):
     """A derived copy of the one question the read path asks."""
 
     async def closed_among(self, job_keys: Sequence[str]) -> set[str]:
-        """One round trip for a whole deck.  The hot path and nothing else."""
+        """One round trip for a whole deck.  The hot path and nothing else.
+
+        Raises `CacheNotReady` if the cache has not been built from truth, so
+        the caller falls through instead of trusting an empty answer.
+        """
         ...
 
     async def publish(self, job_key: str, verdict: JobVerdict) -> None:
