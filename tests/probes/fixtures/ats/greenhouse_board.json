@@ -1,0 +1,67 @@
+{
+  "jobs": [
+    {
+      "id": 8365363,
+      "title": "Account Executive (Hotels)",
+      "absolute_url": "https://careers.airbnb.com/positions/8365363?gh_jid=8365363",
+      "updated_at": "2026-12-07T21:20:27-05:00",
+      "requisition_id": "REQ52611",
+      "location": {
+        "name": "Barcelona, Spain"
+      },
+      "first_published": "2026-11-10T04:49:33-05:00",
+      "application_deadline": null
+    },
+    {
+      "id": 8345532,
+      "title": "AirCover Specialist, Claims Experience",
+      "absolute_url": "https://careers.airbnb.com/positions/8345532?gh_jid=8345532",
+      "updated_at": "2026-12-07T21:20:27-05:00",
+      "requisition_id": "REQ53064",
+      "location": {
+        "name": "Japan"
+      },
+      "first_published": "2026-11-02T03:52:24-05:00",
+      "application_deadline": null
+    },
+    {
+      "id": 7789554,
+      "title": "Associate Legal Counsel, Japan",
+      "absolute_url": "https://careers.airbnb.com/positions/7789554?gh_jid=7789554",
+      "updated_at": "2026-12-07T21:20:27-05:00",
+      "requisition_id": "REQ50497",
+      "location": {
+        "name": "Tokyo, Japan"
+      },
+      "first_published": "2026-04-13T04:49:05-04:00",
+      "application_deadline": null
+    },
+    {
+      "id": 8376045,
+      "title": "Brand Marketing Intern, France",
+      "absolute_url": "https://careers.airbnb.com/positions/8376045?gh_jid=8376045",
+      "updated_at": "2026-12-07T21:20:27-05:00",
+      "requisition_id": "ONE",
+      "location": {
+        "name": "Paris, France"
+      },
+      "first_published": "2026-11-18T12:41:29-05:00",
+      "application_deadline": null
+    },
+    {
+      "id": 8357059,
+      "title": "Business Operations and Growth Lead - DACH & CEE",
+      "absolute_url": "https://careers.airbnb.com/positions/8357059?gh_jid=8357059",
+      "updated_at": "2026-12-07T21:20:27-05:00",
+      "requisition_id": "REQ53213",
+      "location": {
+        "name": "Berlin, Germany "
+      },
+      "first_published": "2026-11-06T04:52:49-05:00",
+      "application_deadline": null
+    }
+  ],
+  "meta": {
+    "total": 191
+  }
+}

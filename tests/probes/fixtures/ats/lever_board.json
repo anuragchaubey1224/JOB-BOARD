@@ -1,0 +1,84 @@
+[
+  {
+    "id": "ad208490-4052-4f91-a57e-433f2d1e484b",
+    "text": "Customer Success Manager",
+    "hostedUrl": "https://jobs.lever.co/leverdemo/ad208490-4052-4f91-a57e-433f2d1e484b",
+    "applyUrl": "https://jobs.lever.co/leverdemo/ad208490-4052-4f91-a57e-433f2d1e484b/apply",
+    "createdAt": 1788199939703,
+    "categories": {
+      "commitment": "Regular Full Time (Salary)",
+      "department": "Customer Success",
+      "location": "Atlanta, Georgia",
+      "team": "Customer Success Team",
+      "allLocations": [
+        "Atlanta, Georgia"
+      ]
+    }
+  },
+  {
+    "id": "120b5976-ee4e-4dc5-b31b-2b1ca124460c",
+    "text": "Dentist",
+    "hostedUrl": "https://jobs.lever.co/leverdemo/120b5976-ee4e-4dc5-b31b-2b1ca124460c",
+    "applyUrl": "https://jobs.lever.co/leverdemo/120b5976-ee4e-4dc5-b31b-2b1ca124460c/apply",
+    "createdAt": 1787600587936,
+    "categories": {
+      "commitment": "Regular Full Time (Salary)",
+      "department": "People (HR)",
+      "location": "Houston, TX",
+      "team": "People",
+      "allLocations": [
+        "Houston, TX"
+      ]
+    }
+  },
+  {
+    "id": "1dbf02a6-d434-4e47-8d66-3aba2c17bed1",
+    "text": "Director of Diversity, Equity, and Inclusion",
+    "hostedUrl": "https://jobs.lever.co/leverdemo/1dbf02a6-d434-4e47-8d66-3aba2c17bed1",
+    "applyUrl": "https://jobs.lever.co/leverdemo/1dbf02a6-d434-4e47-8d66-3aba2c17bed1/apply",
+    "createdAt": 1718633877107,
+    "categories": {
+      "commitment": "Regular Full Time (Salary)",
+      "department": "Executive",
+      "location": "London, UK",
+      "team": "Executive",
+      "allLocations": [
+        "London, UK"
+      ]
+    }
+  },
+  {
+    "id": "7e10ea46-98be-4bd1-a3ca-57d153b25c61",
+    "text": "Sales Engineer",
+    "hostedUrl": "https://jobs.lever.co/leverdemo/7e10ea46-98be-4bd1-a3ca-57d153b25c61",
+    "applyUrl": "https://jobs.lever.co/leverdemo/7e10ea46-98be-4bd1-a3ca-57d153b25c61/apply",
+    "createdAt": 1764105683926,
+    "categories": {
+      "commitment": "Remote",
+      "department": "Sales",
+      "location": "New York, New York",
+      "team": "Sales Engineering",
+      "allLocations": [
+        "New York, New York"
+      ]
+    }
+  },
+  {
+    "id": "58db3f8e-b108-47d1-9e6e-87a1712497cd",
+    "text": "Sales Engineer AH",
+    "hostedUrl": "https://jobs.lever.co/leverdemo/58db3f8e-b108-47d1-9e6e-87a1712497cd",
+    "applyUrl": "https://jobs.lever.co/leverdemo/58db3f8e-b108-47d1-9e6e-87a1712497cd/apply",
+    "createdAt": 1788288308535,
+    "categories": {
+      "commitment": "Regular Full Time (Salary)",
+      "department": "Business Development",
+      "location": "Atlanta, Georgia",
+      "team": "Special Sales Development",
+      "allLocations": [
+        "Atlanta, Georgia",
+        "Arlington, TX",
+        "Boston, MA"
+      ]
+    }
+  }
+]

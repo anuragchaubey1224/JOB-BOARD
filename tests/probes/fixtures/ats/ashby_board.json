@@ -1,0 +1,60 @@
+{
+  "jobs": [
+    {
+      "id": "7458d4e9-da2e-47bd-98cb-adfda43d42b2",
+      "title": "Engineering Manager - EU",
+      "jobUrl": "https://jobs.ashbyhq.com/Ashby/7458d4e9-da2e-47bd-98cb-adfda43d42b2",
+      "applyUrl": "https://jobs.ashbyhq.com/Ashby/7458d4e9-da2e-47bd-98cb-adfda43d42b2/application",
+      "isListed": true,
+      "isRemote": true,
+      "location": "Remote - European Union",
+      "publishedAt": "2024-03-04T14:29:08.532+00:00",
+      "employmentType": "FullTime"
+    },
+    {
+      "id": "86a60834-ba64-484d-9658-afa1bc97a957",
+      "title": "Mid Market Account Executive - EMEA (French Speaking)",
+      "jobUrl": "https://jobs.ashbyhq.com/Ashby/86a60834-ba64-484d-9658-afa1bc97a957",
+      "applyUrl": "https://jobs.ashbyhq.com/Ashby/86a60834-ba64-484d-9658-afa1bc97a957/application",
+      "isListed": true,
+      "isRemote": true,
+      "location": "France",
+      "publishedAt": "2026-09-08T16:27:26.694+00:00",
+      "employmentType": "FullTime"
+    },
+    {
+      "id": "f40ef345-82a8-4956-9150-193b4fdf8183",
+      "title": "Senior Product Designer",
+      "jobUrl": "https://jobs.ashbyhq.com/Ashby/f40ef345-82a8-4956-9150-193b4fdf8183",
+      "applyUrl": "https://jobs.ashbyhq.com/Ashby/f40ef345-82a8-4956-9150-193b4fdf8183/application",
+      "isListed": true,
+      "isRemote": true,
+      "location": "Remote - US",
+      "publishedAt": "2025-12-05T22:43:22.147+00:00",
+      "employmentType": "FullTime"
+    },
+    {
+      "id": "d573471b-2005-482c-9fbf-d1df9550cb57",
+      "title": "Engineering Manager - UK",
+      "jobUrl": "https://jobs.ashbyhq.com/Ashby/d573471b-2005-482c-9fbf-d1df9550cb57",
+      "applyUrl": "https://jobs.ashbyhq.com/Ashby/d573471b-2005-482c-9fbf-d1df9550cb57/application",
+      "isListed": true,
+      "isRemote": true,
+      "location": "United Kingdom",
+      "publishedAt": "2025-04-01T14:39:51.428+00:00",
+      "employmentType": "FullTime"
+    },
+    {
+      "id": "7e4e8a93-c35d-43c1-a739-c53aba8b682f",
+      "title": "Enterprise Account Executive - DACH",
+      "jobUrl": "https://jobs.ashbyhq.com/Ashby/7e4e8a93-c35d-43c1-a739-c53aba8b682f",
+      "applyUrl": "https://jobs.ashbyhq.com/Ashby/7e4e8a93-c35d-43c1-a739-c53aba8b682f/application",
+      "isListed": true,
+      "isRemote": true,
+      "location": "Germany",
+      "publishedAt": "2026-07-27T14:29:07.354+00:00",
+      "employmentType": "FullTime"
+    }
+  ],
+  "apiVersion": "1"
+}
