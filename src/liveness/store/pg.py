@@ -1,0 +1,472 @@
+"""Postgres: the truth, and the single writer.
+
+The one design decision worth defending here is that **the rollup runs in
+Python, not in SQL.**  It would be a plausible CASE expression, and it would be
+the second implementation of the precedence in architecture.md §4.3 — the one
+without the truth table, the one that drifts.  `domain.roll_up` is the only
+place that logic exists; this module's job is to assemble its input inside a
+transaction and store its answer.
+
+The cost is one extra round trip per verdict, which is paid by a process that
+is already waiting on the network for every probe it makes.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+
+import asyncpg
+
+from liveness.domain.enums import Liveness, ProbeKind, RollupRule, SourceClass
+from liveness.domain.models import Job, JobVerdict, Listing, ListingObservation, Verdict
+from liveness.domain.rollup import roll_up
+from liveness.store.migrate import apply_all
+from liveness.store.ports import VerdictApplied
+
+logger = logging.getLogger(__name__)
+
+
+async def connect(dsn: str, *, min_size: int = 2, max_size: int = 10) -> asyncpg.Pool:
+    """A pool, not a connection.
+
+    `apply_verdict` holds a row lock for the length of its transaction, so
+    concurrent sweeper workers need concurrent connections or they serialise on
+    the pool instead of on the data.
+    """
+    pool = await asyncpg.create_pool(dsn, min_size=min_size, max_size=max_size)
+    assert pool is not None  # create_pool only returns None when passed a loop
+    return pool
+
+
+class PostgresLivenessStore:
+    """Implements `ports.LivenessStore`."""
+
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        self._pool = pool
+
+    # -- schema ---------------------------------------------------------- #
+
+    async def migrate(self) -> list[str]:
+        async with self._pool.acquire() as conn:
+            return await apply_all(conn)
+
+    # -- ingest ---------------------------------------------------------- #
+
+    async def upsert_source_policy(
+        self,
+        source: str,
+        *,
+        source_class: SourceClass,
+        rps_limit: float,
+        daily_limit: int,
+        lambda_per_day: float,
+        min_ttl_s: int,
+        max_ttl_s: int,
+        enabled: bool = True,
+    ) -> None:
+        await self._pool.execute(
+            """
+            INSERT INTO source_policy (source, source_class, rps_limit, daily_limit,
+                                       lambda_per_day, min_ttl_s, max_ttl_s, enabled)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (source) DO UPDATE SET
+                source_class   = EXCLUDED.source_class,
+                rps_limit      = EXCLUDED.rps_limit,
+                daily_limit    = EXCLUDED.daily_limit,
+                lambda_per_day = EXCLUDED.lambda_per_day,
+                min_ttl_s      = EXCLUDED.min_ttl_s,
+                max_ttl_s      = EXCLUDED.max_ttl_s,
+                enabled        = EXCLUDED.enabled,
+                updated_at     = now()
+            """,
+            source,
+            int(source_class),
+            rps_limit,
+            daily_limit,
+            lambda_per_day,
+            min_ttl_s,
+            max_ttl_s,
+            enabled,
+        )
+
+    async def upsert_job(self, job: Job) -> None:
+        await self._pool.execute(
+            """
+            INSERT INTO job (job_key, title_norm, company_key, location_norm, first_seen_at)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (job_key) DO UPDATE SET
+                -- first_seen_at only ever moves earlier: a job's age is the age
+                -- of its earliest sighting, and age feeds the survival prior.
+                first_seen_at = LEAST(job.first_seen_at, EXCLUDED.first_seen_at)
+            """,
+            job.job_key,
+            job.title_norm,
+            job.company_key,
+            job.location_norm,
+            job.first_seen_at,
+        )
+
+    async def upsert_listing(
+        self, listing: Listing, *, next_check_at: datetime, posted_at: datetime | None = None
+    ) -> None:
+        """Insert a newly seen listing, or refresh the parts a re-ingest knows.
+
+        A re-ingest never touches liveness: `state`, `evidence` and
+        `last_checked_at` belong to the probe layer.  A source handing us the
+        same listing again is not a statement that the job is open — it is a
+        statement that the source still has a record of it, which is exactly
+        the mistake this whole system exists to stop making.
+        """
+        await self._pool.execute(
+            """
+            INSERT INTO listing_liveness (
+                stable_job_id, job_key, source, apply_url, ats_board, ats_req_id,
+                state, evidence, confidence, next_check_at, posted_at, etag, last_modified
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0.0, $9, $10, $11, $12)
+            ON CONFLICT (stable_job_id) DO UPDATE SET
+                apply_url     = EXCLUDED.apply_url,
+                ats_board     = EXCLUDED.ats_board,
+                ats_req_id    = EXCLUDED.ats_req_id,
+                posted_at     = COALESCE(listing_liveness.posted_at, EXCLUDED.posted_at)
+            """,
+            listing.stable_job_id,
+            listing.job_key,
+            listing.source,
+            listing.apply_url,
+            listing.ats_board,
+            listing.ats_req_id,
+            int(Liveness.UNCERTAIN),
+            int(ProbeKind.UNCHECKED),
+            next_check_at,
+            posted_at,
+            listing.etag,
+            listing.last_modified,
+        )
+
+    # -- the single writer ----------------------------------------------- #
+
+    async def apply_verdict(
+        self,
+        stable_job_id: str,
+        verdict: Verdict,
+        *,
+        next_check_at: datetime,
+        now: datetime | None = None,
+    ) -> VerdictApplied:
+        moment = now or datetime.now(UTC)
+
+        async with self._pool.acquire() as conn, conn.transaction():
+            job_key = await conn.fetchval(
+                "SELECT job_key FROM listing_liveness WHERE stable_job_id = $1", stable_job_id
+            )
+            if job_key is None:
+                raise KeyError(f"unknown listing {stable_job_id!r}")
+
+            # Serialise rollups for this job.  Two workers probing two listings
+            # of the same job would otherwise both read the pre-state, both
+            # decide, and the later write would silently discard the other's
+            # evidence.  One row lock, held for the length of this transaction.
+            await conn.fetchval("SELECT 1 FROM job WHERE job_key = $1 FOR UPDATE", job_key)
+
+            before = await conn.fetchval(
+                "SELECT state FROM job_liveness WHERE job_key = $1", job_key
+            )
+
+            await self._write_listing(conn, stable_job_id, verdict, next_check_at, moment)
+            observations = await self._observations(conn, job_key)
+            reports = await conn.fetchval(
+                "SELECT count(*) FROM user_report WHERE job_key = $1", job_key
+            )
+
+            rolled = roll_up(observations, now=moment, user_reports=reports or 0)
+            await self._write_job_verdict(conn, job_key, rolled, moment)
+            await self._write_probe_log(conn, stable_job_id, verdict)
+
+        previous = Liveness(before) if before is not None else Liveness.UNCERTAIN
+        return VerdictApplied(
+            job_key=job_key,
+            before=previous,
+            after=rolled,
+            changed=before is None or previous is not rolled.state,
+        )
+
+    @staticmethod
+    async def _write_listing(
+        conn: asyncpg.Connection,
+        stable_job_id: str,
+        verdict: Verdict,
+        next_check_at: datetime,
+        moment: datetime,
+    ) -> None:
+        """One UPDATE, including the bookkeeping that must not be policy.
+
+        `consecutive_fail` counts up on a failed probe and resets on any
+        answer.  It is mechanical, so it lives here; what to *do* once it is
+        high is the scheduler's decision and lives in Part 5.
+        """
+        await conn.execute(
+            """
+            UPDATE listing_liveness SET
+                -- Cast explicitly: $2 is both assigned to a SMALLINT column
+                -- and compared against an integer literal below, and Postgres
+                -- will not deduce one type for both.
+                state            = $2::smallint,
+                evidence         = $3::smallint,
+                confidence       = $4,
+                last_checked_at  = $5,
+                next_check_at    = $6,
+                check_count      = check_count + 1,
+                consecutive_fail = CASE WHEN $7 THEN consecutive_fail + 1 ELSE 0 END,
+                closed_at        = CASE
+                                       WHEN $2::smallint = 1 THEN COALESCE(closed_at, $5)
+                                       ELSE NULL
+                                   END,
+                etag             = COALESCE($8, etag),
+                last_modified    = COALESCE($9, last_modified)
+            WHERE stable_job_id = $1
+            """,
+            stable_job_id,
+            int(verdict.state),
+            int(verdict.kind),
+            verdict.confidence,
+            verdict.observed_at,
+            next_check_at,
+            verdict.is_failure,
+            verdict.detail.get("etag"),
+            verdict.detail.get("last_modified"),
+        )
+        # moment is the transaction's clock; observed_at is the probe's. They
+        # differ by the time the probe took, and the listing records the probe's.
+        del moment
+
+    @staticmethod
+    async def _observations(conn: asyncpg.Connection, job_key: str) -> list[ListingObservation]:
+        """Every listing of this job, reduced to what the rollup needs.
+
+        `ttl_s` is the scheduler's own recheck interval for that listing, not a
+        global constant.  That is the right horizon by construction: if the
+        scheduler decided this listing should be looked at again in two hours,
+        then an observation older than two hours is, by its own judgement, no
+        longer something to stand behind.
+        """
+        rows = await conn.fetch(
+            """
+            SELECT l.stable_job_id,
+                   sp.source_class,
+                   l.state,
+                   l.evidence,
+                   l.last_checked_at,
+                   l.closed_at,
+                   GREATEST(1, LEAST(sp.max_ttl_s, COALESCE(
+                       EXTRACT(EPOCH FROM (l.next_check_at - l.last_checked_at))::int,
+                       sp.max_ttl_s
+                   ))) AS ttl_s
+            FROM listing_liveness l
+            JOIN source_policy sp ON sp.source = l.source
+            WHERE l.job_key = $1
+            """,
+            job_key,
+        )
+        return [
+            ListingObservation(
+                stable_job_id=row["stable_job_id"],
+                source_class=SourceClass(row["source_class"]),
+                state=Liveness(row["state"]),
+                kind=ProbeKind(row["evidence"]),
+                ttl_s=row["ttl_s"],
+                last_checked_at=row["last_checked_at"],
+                closed_at=row["closed_at"],
+            )
+            for row in rows
+        ]
+
+    @staticmethod
+    async def _write_job_verdict(
+        conn: asyncpg.Connection, job_key: str, rolled: JobVerdict, moment: datetime
+    ) -> None:
+        await conn.execute(
+            """
+            INSERT INTO job_liveness (job_key, state, closed_at, decided_by,
+                                      decided_by_listing, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (job_key) DO UPDATE SET
+                state              = EXCLUDED.state,
+                closed_at          = EXCLUDED.closed_at,
+                decided_by         = EXCLUDED.decided_by,
+                decided_by_listing = EXCLUDED.decided_by_listing,
+                updated_at         = EXCLUDED.updated_at
+            """,
+            job_key,
+            int(rolled.state),
+            rolled.closed_at,
+            int(rolled.rule),
+            rolled.decided_by,
+            moment,
+        )
+
+    @staticmethod
+    async def _write_probe_log(
+        conn: asyncpg.Connection, stable_job_id: str, verdict: Verdict
+    ) -> None:
+        """Append-only evidence.
+
+        `final_url` is a column rather than a local variable because soft-404
+        detection is a comparison between the URL asked for and the URL
+        arrived at, and when a removal is disputed that comparison is the whole
+        argument (§6).
+        """
+        detail = verdict.detail
+        await conn.execute(
+            """
+            INSERT INTO probe_log (stable_job_id, probed_at, probe_kind, outcome,
+                                   http_status, final_url, latency_ms, error)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            """,
+            stable_job_id,
+            verdict.observed_at,
+            int(verdict.kind),
+            int(verdict.state),
+            detail.get("http_status"),
+            detail.get("final_url"),
+            detail.get("latency_ms"),
+            detail.get("error"),
+        )
+
+    # -- scheduling ------------------------------------------------------ #
+
+    async def claim_due(
+        self, source: str, *, limit: int, lease_s: int, now: datetime | None = None
+    ) -> list[Listing]:
+        """Claim due listings, highest expected harm first.
+
+        One statement.  `FOR UPDATE SKIP LOCKED` picks rows no other worker
+        holds, and the same statement pushes `next_check_at` out by the lease,
+        so the batch stays claimed after the transaction ends.  Without the
+        lease the rows become due again the instant the lock is released and
+        every worker fights over the same head of the queue.
+
+        A worker that dies mid-batch loses nothing permanently: the lease
+        expires and the listings become due again.  That is at-least-once
+        probing, which is the safe direction — probing twice costs a request,
+        skipping costs a user a dead application.
+        """
+        moment = now or datetime.now(UTC)
+        rows = await self._pool.fetch(
+            """
+            WITH claimed AS (
+                SELECT stable_job_id
+                FROM listing_liveness
+                WHERE state <> 1
+                  AND source = $1
+                  AND next_check_at <= $2
+                ORDER BY priority DESC, next_check_at
+                LIMIT $3
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE listing_liveness l
+            SET next_check_at = $2 + make_interval(secs => $4)
+            FROM claimed c
+            WHERE l.stable_job_id = c.stable_job_id
+            RETURNING l.stable_job_id, l.job_key, l.source, l.apply_url,
+                      l.ats_board, l.ats_req_id, l.etag, l.last_modified,
+                      (SELECT sp.source_class FROM source_policy sp
+                        WHERE sp.source = l.source) AS source_class
+            """,
+            source,
+            moment,
+            limit,
+            float(lease_s),
+        )
+        return [
+            Listing(
+                stable_job_id=row["stable_job_id"],
+                job_key=row["job_key"],
+                source=row["source"],
+                source_class=SourceClass(row["source_class"]),
+                apply_url=row["apply_url"],
+                ats_board=row["ats_board"],
+                ats_req_id=row["ats_req_id"],
+                etag=row["etag"],
+                last_modified=row["last_modified"],
+            )
+            for row in rows
+        ]
+
+    async def bump_impressions(self, counts: Mapping[str, int]) -> None:
+        if not counts:
+            return
+        await self._pool.execute(
+            """
+            UPDATE listing_liveness l
+            SET impressions = l.impressions + c.n
+            FROM (SELECT unnest($1::text[]) AS job_key, unnest($2::int[]) AS n) c
+            WHERE l.job_key = c.job_key
+            """,
+            list(counts.keys()),
+            list(counts.values()),
+        )
+
+    # -- reads ----------------------------------------------------------- #
+
+    async def closed_among(self, job_keys: Sequence[str]) -> set[str]:
+        if not job_keys:
+            return set()
+        rows = await self._pool.fetch(
+            "SELECT job_key FROM job_liveness WHERE state = 1 AND job_key = ANY($1::text[])",
+            list(job_keys),
+        )
+        return {row["job_key"] for row in rows}
+
+    async def job_verdict(self, job_key: str) -> JobVerdict | None:
+        row = await self._pool.fetchrow(
+            """
+            SELECT state, closed_at, decided_by, decided_by_listing
+            FROM job_liveness WHERE job_key = $1
+            """,
+            job_key,
+        )
+        if row is None:
+            return None
+        return JobVerdict(
+            state=Liveness(row["state"]),
+            rule=RollupRule(row["decided_by"]),
+            decided_by=row["decided_by_listing"],
+            closed_at=row["closed_at"],
+        )
+
+    async def record_user_report(self, job_key: str, user_id: str) -> int:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                """
+                INSERT INTO user_report (job_key, user_id) VALUES ($1, $2)
+                ON CONFLICT (job_key, user_id) DO NOTHING
+                """,
+                job_key,
+                user_id,
+            )
+            return await conn.fetchval(
+                "SELECT count(*) FROM user_report WHERE job_key = $1", job_key
+            )
+
+    async def verdicts_changed_since(
+        self, watermark: datetime, *, limit: int = 1000
+    ) -> list[tuple[str, Liveness, datetime]]:
+        rows = await self._pool.fetch(
+            """
+            SELECT job_key, state, updated_at
+            FROM job_liveness
+            WHERE updated_at > $1
+            ORDER BY updated_at
+            LIMIT $2
+            """,
+            watermark,
+            limit,
+        )
+        return [(r["job_key"], Liveness(r["state"]), r["updated_at"]) for r in rows]
+
+    async def closed_job_keys(self) -> list[str]:
+        rows = await self._pool.fetch("SELECT job_key FROM job_liveness WHERE state = 1")
+        return [row["job_key"] for row in rows]

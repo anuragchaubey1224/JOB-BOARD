@@ -1,0 +1,112 @@
+"""Truth first, cache second, and a way back from the gap between them."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from liveness.domain.enums import Liveness, ProbeKind
+from liveness.domain.models import Verdict
+from liveness.store.memory import InMemoryLivenessCache, UnavailableCache
+from liveness.store.writer import LivenessWriter
+
+pytestmark = pytest.mark.integration
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+LATER = NOW + timedelta(hours=1)
+
+CLOSE = Verdict(state=Liveness.CLOSED, kind=ProbeKind.ATS_FEED, confidence=1.0, observed_at=NOW)
+STILL_OPEN = Verdict(state=Liveness.OPEN, kind=ProbeKind.HTTP_OK, confidence=1.0, observed_at=NOW)
+
+
+async def test_a_closure_reaches_the_cache(store, seeded) -> None:
+    cache = InMemoryLivenessCache()
+    writer = LivenessWriter(store, cache)
+
+    await writer.apply("greenhouse:1", CLOSE, next_check_at=LATER, now=NOW)
+
+    assert await cache.closed_among(["jobkey0000000001"]) == {"jobkey0000000001"}
+
+
+async def test_the_cache_is_only_touched_when_the_verdict_moves(store, seeded) -> None:
+    """Most probes confirm what was already known. Mirroring those would turn
+    a read-mostly cache into a write-heavy one for no change in what any user
+    sees."""
+    published: list[str] = []
+
+    class Counting(InMemoryLivenessCache):
+        async def publish(self, job_key, verdict):  # type: ignore[override]
+            published.append(job_key)
+            await super().publish(job_key, verdict)
+
+    writer = LivenessWriter(store, Counting())
+    await writer.apply("linkedin:2", STILL_OPEN, next_check_at=LATER, now=NOW)
+    await writer.apply("linkedin:2", STILL_OPEN, next_check_at=LATER, now=NOW)
+    await writer.apply("linkedin:2", STILL_OPEN, next_check_at=LATER, now=NOW)
+
+    assert published == ["jobkey0000000001"]
+
+
+async def test_a_cache_failure_does_not_fail_the_write(store, seeded) -> None:
+    """Truth is already committed. Failing the caller here would make a probe
+    worker retry a probe whose result is safely stored, and spend quota
+    re-learning something known."""
+    writer = LivenessWriter(store, UnavailableCache())
+
+    applied = await writer.apply("greenhouse:1", CLOSE, next_check_at=LATER, now=NOW)
+
+    assert applied.after.state is Liveness.CLOSED
+    assert (await store.job_verdict("jobkey0000000001")).state is Liveness.CLOSED
+
+
+async def test_reconciliation_repairs_the_gap(store, seeded) -> None:
+    """The one-directional window: commit succeeded, publish did not, so the
+    gate is showing a job truth knows is closed. Replaying verdicts changed
+    since a watermark closes it."""
+    broken = LivenessWriter(store, UnavailableCache())
+    await broken.apply("greenhouse:1", CLOSE, next_check_at=LATER, now=NOW)
+
+    cache = InMemoryLivenessCache()
+    assert await cache.closed_among(["jobkey0000000001"]) == set()
+
+    repaired = LivenessWriter(store, cache)
+    watermark = await repaired.reconcile(NOW - timedelta(days=1))
+
+    assert await cache.closed_among(["jobkey0000000001"]) == {"jobkey0000000001"}
+    assert watermark > NOW - timedelta(days=1)
+
+
+async def test_reconciling_twice_is_harmless(store, seeded) -> None:
+    """At-least-once delivery, so replaying more than necessary has to cost
+    nothing. `publish` is idempotent in both directions."""
+    cache = InMemoryLivenessCache()
+    writer = LivenessWriter(store, cache)
+    await writer.apply("greenhouse:1", CLOSE, next_check_at=LATER, now=NOW)
+
+    watermark = await writer.reconcile(NOW - timedelta(days=1))
+    again = await writer.reconcile(watermark)
+
+    assert again == watermark
+    assert await cache.closed_among(["jobkey0000000001"]) == {"jobkey0000000001"}
+
+
+async def test_rebuilding_from_truth_replaces_a_wrong_set(store, seeded) -> None:
+    cache = InMemoryLivenessCache()
+    writer = LivenessWriter(store, cache)
+    await cache.rebuild_closed(["a-job-that-is-not-closed"])
+
+    await writer.apply("greenhouse:1", CLOSE, next_check_at=LATER, now=NOW)
+    count = await writer.rebuild_cache()
+
+    assert count == 1
+    assert await cache.closed_among(["a-job-that-is-not-closed", "jobkey0000000001"]) == {
+        "jobkey0000000001"
+    }
+
+
+async def test_a_user_report_is_counted_once_per_person(store, seeded) -> None:
+    writer = LivenessWriter(store, InMemoryLivenessCache())
+    assert await writer.report_unapplyable("jobkey0000000001", "user-a") == 1
+    assert await writer.report_unapplyable("jobkey0000000001", "user-a") == 1
+    assert await writer.report_unapplyable("jobkey0000000001", "user-b") == 2

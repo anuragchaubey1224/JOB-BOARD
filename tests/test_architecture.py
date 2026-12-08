@@ -30,8 +30,9 @@ ALLOWED: dict[str, set[str]] = {
     "config": set(),
     # part 1 — pure, zero IO
     "domain": set(),
-    # part 2
-    "store": {"domain", "config"},
+    # part 2 — takes a pool and a client; the composition root reads config,
+    # the store never does
+    "store": {"domain"},
     # part 3
     "gate": {"domain", "store"},
     # part 4 — pure except for the network client it is handed
@@ -144,8 +145,13 @@ def test_pure_layers_cannot_reach_configuration() -> None:
     `domain`, `probes` and `scheduler` take their numbers as arguments.  If any
     of them imports `config`, then a pure function can reach a database URL and
     'testable without Postgres' stops being true.
+
+    `store` is included for a different reason: it holds a connection, not a
+    DSN.  Deciding *where* to connect is the composition root's job, and a
+    store that could read configuration would be a store that could quietly
+    connect somewhere else than the caller believed.
     """
-    for layer in ("domain", "probes", "scheduler"):
+    for layer in ("domain", "probes", "scheduler", "store"):
         assert "config" not in ALLOWED[layer]
         for path in SRC.rglob(f"{layer}/**/*.py"):
             assert "config" not in _imported_layers(path), f"{_module_of(path)} imports config"

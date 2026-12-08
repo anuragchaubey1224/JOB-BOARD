@@ -11,7 +11,7 @@ PY := .venv/bin/python
 UV := $(shell command -v uv 2>/dev/null)
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down test test-int lint fmt config clean
+.PHONY: help install up down test test-int lint fmt config migrate clean
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -48,6 +48,9 @@ fmt: ## apply formatting
 
 config: ## print resolved configuration with the provenance of every number
 	$(PY) -m liveness config
+
+migrate: ## apply pending database migrations (needs `make up`)
+	$(PY) -m liveness migrate
 
 clean: ## remove build and test artefacts
 	rm -rf .pytest_cache .ruff_cache dist build **/__pycache__

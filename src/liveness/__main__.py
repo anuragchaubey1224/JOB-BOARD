@@ -12,6 +12,7 @@ dependency for that is the kind of thing build plan §4 lists as not a part.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 
 from liveness.config import (
@@ -131,12 +132,34 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="liveness", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("config", help="print resolved configuration with provenance")
+    sub.add_parser("migrate", help="apply pending database migrations")
 
     args = parser.parse_args(argv)
     if args.command == "config":
         print_config(load_settings())
         return 0
+    if args.command == "migrate":
+        return asyncio.run(_migrate())
     return 2  # pragma: no cover - argparse rejects anything else
+
+
+async def _migrate() -> int:
+    """The composition root for migrations: read config here, hand the store a
+    pool, and let it know nothing about where the pool came from."""
+    from liveness.store.pg import PostgresLivenessStore, connect
+
+    settings = load_settings()
+    pool = await connect(settings.store.postgres_dsn, min_size=1, max_size=2)
+    try:
+        applied = await PostgresLivenessStore(pool).migrate()
+    finally:
+        await pool.close()
+
+    if applied:
+        print("applied: " + ", ".join(applied))
+    else:
+        print("schema up to date")
+    return 0
 
 
 if __name__ == "__main__":

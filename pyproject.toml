@@ -6,15 +6,18 @@ requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    # part 2 — storage
+    "asyncpg>=0.29",
+    "redis>=5.0",
 ]
 
 # Dependencies are added by the part that needs them, never in advance.
-#   part 2  storage    -> asyncpg, redis
 #   part 4  probes     -> httpx, selectolax
 #   part 8  api        -> fastapi, uvicorn
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-asyncio>=0.24",
     "ruff>=0.6",
 ]
 
@@ -34,6 +37,8 @@ addopts = "-q --strict-markers"
 markers = [
     "integration: requires postgres and redis (run `make up` first)",
 ]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
