@@ -133,10 +133,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("config", help="print resolved configuration with provenance")
     sub.add_parser("migrate", help="apply pending database migrations")
+    sub.add_parser("sim", help="recompute architecture.md §7.2 from the config")
 
     args = parser.parse_args(argv)
     if args.command == "config":
         print_config(load_settings())
+        return 0
+    if args.command == "sim":
+        from liveness.sim.study import render, run
+
+        settings = load_settings()
+        print("\n".join(render(run(settings), settings)))
         return 0
     if args.command == "migrate":
         return asyncio.run(_migrate())

@@ -574,12 +574,30 @@ next_check_at = now() + clamp( k_source / sqrt(max(impressions, 1)),
 priority      = impressions × (1 − exp(−λ · age_since_last_check))   # expected harm
 ```
 
-`k_source` is tuned so that `Σ 1/T` equals the source's budget.
+`k_source` is tuned so that `Σ 1/T` equals the source's budget — solved **through** the
+`[min_ttl, max_ttl]` clamps, not scaled and then clamped, which would quietly spend less than
+the budget and make every comparison below a comparison at two different budgets.
 
-At equal budget this is **~2.6x fewer stale impressions than a flat TTL**. A hand-made tiering
-("top 200 hourly, everything else every 72h") was tested and came out *worse than flat*,
-because the tail still carries ~28% of impressions. The √-rule is a correction of that
-intuition, not a refinement of it.
+At equal budget this is **~2.6x fewer stale impressions than a flat TTL**. `make sim`
+recomputes the whole of this section from the configuration.
+
+A hand-made tiering — "top 200 hourly, everything else every 72h" — is the obvious intuition,
+and it is wrong:
+
+| policy | req/s | stale impressions |
+|---|---|---|
+| hand-tiered | 0.132 | 1.341% |
+| sweep everything daily | 0.232 | 1.000% |
+| flat, at the tiering's budget | 0.132 | 1.754% |
+| **√-rule, at the tiering's budget** | 0.132 | **0.663%** |
+
+Read all four rows. The tiering loses to the most boring policy there is while spending 43%
+less, so that alone is not an equal-budget defeat — at its own budget it does beat flat. The
+indictment is the last row: the same money, allocated by the rule, loses half as much. The
+reason is the tail. Everything below rank 200 still carries **44%** of impressions, and a
+72-hour interval on 44% of impressions swamps whatever the hourly tier saves on the other 56%.
+
+The √-rule is a correction of that intuition, not a refinement of it.
 
 ### 7.3 · Impressions are counted for free
 
