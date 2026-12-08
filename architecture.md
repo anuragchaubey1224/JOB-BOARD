@@ -676,13 +676,3 @@ what this system computes is an input to ranking, not merely a filter in front o
 | **No ML on the critical path** | the survival model informs scheduling only; a verdict is always traceable to an observation | a learned classifier deciding closure would make false closes untraceable (P7) |
 
 ---
-
-## 13 · Open items
-
-| # | item | current position |
-|---|---|---|
-| 1 | fit `λ` from data | seed from historical `listed → closed` with censoring; until then it is marked assumed everywhere it appears |
-| 2 | scale parameters | parameterised, not hard-coded — "what if it were 1M users" must be a command, not a rewrite |
-| 3 | cross-source dedup depth | normalised `(company_key, title_norm, location_norm)` to start; full entity resolution flagged as known-incomplete |
-| 4 | impression distribution | assumed Zipf s=1.0; replace with real deck-assembly counts once available |
-| 5 | closed → reopened | handled lazily by ATS feed sweeps only; deliberate gap, documented in §4.2 |
