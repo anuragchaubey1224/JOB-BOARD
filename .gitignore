@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# NEVER COMMIT: private working notes. This repo is public, and the folder
+# below holds material that must not leave this machine. Do not relax this
+# rule, and check `git status` before every push.
+# ---------------------------------------------------------------------------
+interview/
+*.pdf
+
+# Data (downloaded, large, licensed)
+data/
+!data/.gitkeep
+*.csv
+*.parquet
+*.sqlite
+*.db
+
+# Recorded probe fixtures can contain live URLs/HTML; keep curated ones only
+fixtures/raw/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+# .env.example holds names only, no values, and a test asserts it stays in sync
+# with config.py. Inline comments are not comments in .gitignore, hence its own line.
+!.env.example
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Models / artifacts
+artifacts/
+*.pkl
+*.joblib
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

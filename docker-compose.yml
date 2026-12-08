@@ -1,0 +1,40 @@
+# Local dependencies for development and integration tests.
+#
+# Ports are deliberately non-default (55432 / 56379) so this never collides with
+# a Postgres or Redis the machine already runs.
+#
+# Redis has persistence switched off on purpose.  It is a derived copy of
+# `job_liveness`, not a store.  If it is wiped, the gate degrades to Postgres
+# (architecture.md §5.1, principle P6) and the copy rebuilds.  Persisting it
+# would create a second thing that can be stale.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: liveness
+      POSTGRES_PASSWORD: liveness
+      POSTGRES_DB: liveness
+    ports:
+      - "55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U liveness -d liveness"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
