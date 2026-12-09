@@ -40,9 +40,16 @@ class SourceClass(IntEnum):
     """How verifiable a source is, which decides what a probe can cost and how
     far its answer can be trusted (architecture.md §4.4, §6).
 
-    Measured distribution of apply URLs in the corpus: A 8.5%, B 16.9%,
-    C 61.0%, D 13.6%.  The majority is C, which is why the budget work in §7
-    exists at all.
+    Measured distribution over the corpus, **classified by apply URL**:
+    A 6.8%, B 28.8%, C 64.4%, D 0%.  The majority is C, which is why the
+    budget work in §7 exists at all.
+
+    Classifying by the delivered `source` field instead gives A 8.5%, B 16.9%,
+    C 61.0%, D 13.6% — and every one of those four numbers is wrong in a way
+    that matters (Part 9).  The D bucket was entirely one label, `digest`,
+    which names how a record was *delivered* rather than where it lives; and
+    one of the records counted into A was an ATS page with no enumerable
+    feed, which is a false close waiting to happen.
     """
 
     AUTHORITATIVE = 0  # ATS feed: one request lists every open req; absence proves closure

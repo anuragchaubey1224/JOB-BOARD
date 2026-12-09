@@ -120,9 +120,13 @@ CREATE INDEX job_company_idx ON job (company_key);
 
 **Why this exists.** The same role is posted to several boards and arrives with a *different*
 id each time. Observed directly: one internship arrived twice, two days apart, as
-`5d97d50fdd` (zoho) and `a71a97a254` (foundit) — same employer, same title. If liveness were
-keyed on the source id, closing one copy would leave the other live, and R2 would be violated
-in exactly the case that matters most.
+`a71a97a254` (zoho) and `5d97d50fdd` (a second feed) — same employer, same title. If liveness
+were keyed on the source id, closing one copy would leave the other live, and R2 would be
+violated in exactly the case that matters most.
+
+The second copy is also the clearest example of why the delivered `source` field cannot be
+trusted: it is labelled as one aggregator and its apply URL points at a different one
+entirely. Part 9 classifies on the URL for that reason.
 
 `job_key` is what we close. `company_key` is normalised (strip non-alphanumerics, then legal
 suffixes — `mnrtechnologies` and `mnr technologies global pvt ltd` must collapse to one key).

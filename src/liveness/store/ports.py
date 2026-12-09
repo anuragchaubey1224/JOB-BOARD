@@ -134,6 +134,18 @@ class LivenessStore(Protocol):
 
     async def upsert_job(self, job: Job) -> None: ...
 
+    async def company_keys(self) -> list[str]:
+        """Every canonical company key already stored.
+
+        Ingest seeds its identity resolver from this, so a job arriving today
+        under a different spelling of its employer collapses onto the job that
+        arrived last week rather than becoming a second job that closes
+        separately.  Returned whole rather than queried per record: the set is
+        small (one row per employer, not per job) and one round trip beats one
+        per listing.
+        """
+        ...
+
     async def upsert_listing(
         self, listing: Listing, *, next_check_at: datetime, posted_at: datetime | None = None
     ) -> None: ...

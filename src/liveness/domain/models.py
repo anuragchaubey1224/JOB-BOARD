@@ -46,9 +46,9 @@ class Job:
 
     `job_key` is what gets closed.  The same role reaches us from several boards
     with a different id each time — observed directly: one internship arrived
-    twice, two days apart, as `5d97d50fdd` (zoho) and `a71a97a254` (foundit).
-    Keying liveness on the source id would close one copy and leave the other
-    live, which is R2 violated in precisely the case that matters most.
+    twice, two days apart, as `a71a97a254` (zoho) and `5d97d50fdd` (a second
+    feed).  Keying liveness on the source id would close one copy and leave the
+    other live, which is R2 violated in precisely the case that matters most.
     """
 
     job_key: str

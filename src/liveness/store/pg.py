@@ -116,6 +116,11 @@ class PostgresLivenessStore:
             job.first_seen_at,
         )
 
+    async def company_keys(self) -> list[str]:
+        """Distinct `company_key`s, for ingest's identity resolver."""
+        rows = await self._pool.fetch("SELECT DISTINCT company_key FROM job")
+        return [r["company_key"] for r in rows]
+
     async def upsert_listing(
         self, listing: Listing, *, next_check_at: datetime, posted_at: datetime | None = None
     ) -> None:
@@ -371,6 +376,10 @@ class PostgresLivenessStore:
         lease the rows become due again the instant the lock is released and
         every worker fights over the same head of the queue.
 
+        The batch comes back in priority order, not in whatever order the
+        update touched the rows, because the sweeper stops partway through
+        when the quota runs out and the tail is what it drops.
+
         A worker that dies mid-batch loses nothing permanently: the lease
         expires and the listings become due again.  That is at-least-once
         probing, which is the safe direction — probing twice costs a request,
@@ -388,16 +397,31 @@ class PostgresLivenessStore:
                 ORDER BY priority DESC, next_check_at
                 LIMIT $3
                 FOR UPDATE SKIP LOCKED
+            ),
+            leased AS (
+                UPDATE listing_liveness l
+                SET next_check_at = $2 + make_interval(secs => $4)
+                FROM claimed c
+                WHERE l.stable_job_id = c.stable_job_id
+                RETURNING l.stable_job_id, l.job_key, l.source, l.apply_url,
+                          l.ats_board, l.ats_req_id, l.etag, l.last_modified,
+                          l.impressions, l.consecutive_fail, l.state,
+                          l.last_checked_at, l.priority
             )
-            UPDATE listing_liveness l
-            SET next_check_at = $2 + make_interval(secs => $4)
-            FROM claimed c
-            WHERE l.stable_job_id = c.stable_job_id
-            RETURNING l.stable_job_id, l.job_key, l.source, l.apply_url,
-                      l.ats_board, l.ats_req_id, l.etag, l.last_modified,
-                      l.impressions, l.consecutive_fail, l.state, l.last_checked_at,
-                      (SELECT sp.source_class FROM source_policy sp
-                        WHERE sp.source = l.source) AS source_class
+            -- The CTE above picks the right rows but RETURNING yields them in
+            -- whatever order the update happened to touch them, and the order
+            -- is load-bearing: the sweeper stops mid-batch when the quota runs
+            -- out (§7), so whatever comes back last is what goes unprobed.
+            -- Sorting here is what makes "highest expected harm first" true of
+            -- the batch and not only of the selection.
+            SELECT leased.stable_job_id, leased.job_key, leased.source,
+                   leased.apply_url, leased.ats_board, leased.ats_req_id,
+                   leased.etag, leased.last_modified, leased.impressions,
+                   leased.consecutive_fail, leased.state, leased.last_checked_at,
+                   sp.source_class
+            FROM leased
+            LEFT JOIN source_policy sp ON sp.source = leased.source
+            ORDER BY leased.priority DESC, leased.stable_job_id
             """,
             source,
             moment,

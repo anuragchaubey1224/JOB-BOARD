@@ -135,6 +135,36 @@ async def test_the_highest_priority_work_is_claimed_first(store, pool) -> None:
     assert [listing.stable_job_id for listing in claimed] == ["linkedin:4", "linkedin:3"]
 
 
+async def test_the_batch_comes_back_in_priority_order_not_update_order(store, pool) -> None:
+    """**Order inside the batch is load-bearing, and used not to be.**
+
+    The claim query selected the right rows — `ORDER BY priority DESC` inside
+    the CTE — and then returned them in whatever order the UPDATE happened to
+    touch them, because `RETURNING` promises no order at all. It passed most
+    of the time and failed about one run in five.
+
+    That is not only a flaky test. The sweeper stops partway through a batch
+    when the source's quota runs out (§7), so the tail of the batch is
+    precisely what goes unprobed. Returning the highest-harm listing last
+    means spending the budget on the cheapest work in the batch, which is the
+    exact inversion the √-rule exists to prevent.
+    """
+    await seed_many(store, 20)
+    await pool.execute(
+        "UPDATE listing_liveness SET priority = substring(stable_job_id from '[0-9]+$')::real"
+    )
+
+    claimed = await store.claim_due("linkedin", limit=20, lease_s=300, now=NOW)
+    priorities = [
+        await pool.fetchval(
+            "SELECT priority FROM listing_liveness WHERE stable_job_id = $1",
+            claim.listing.stable_job_id,
+        )
+        for claim in claimed
+    ]
+    assert priorities == sorted(priorities, reverse=True)
+
+
 async def test_nothing_due_claims_nothing(store) -> None:
     await seed_many(store, 2)
     assert (

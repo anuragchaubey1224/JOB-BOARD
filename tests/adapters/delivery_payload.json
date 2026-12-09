@@ -1,0 +1,190 @@
+{
+  "batches": [
+    {
+      "code": "b1",
+      "created_at": "2026-12-07T09:00:00Z",
+      "label": "ml roles",
+      "jobs": [
+        {
+          "stable_job_id": "gh0000000000001",
+          "code": "AAA1",
+          "apply_url": "https://job-boards.greenhouse.io/northwind/jobs/7723230003",
+          "company": "Northwind Analytics",
+          "job_title": "Backend Engineer",
+          "location": "Bangalore, Karnataka, India (Onsite)",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000001",
+            "clean_title": "Backend Engineer",
+            "company_name": "Northwind Analytics",
+            "date_posted": "2026-12-01T10:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "gh0000000000002",
+          "code": "AAA2",
+          "apply_url": "https://job-boards.greenhouse.io/northwind/jobs/7847134003",
+          "company": "Northwind Analytics",
+          "job_title": "Data Engineer",
+          "location": "Bangalore, Karnataka, India (Onsite)",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000002",
+            "clean_title": "Data Engineer",
+            "company_name": "Northwind Analytics",
+            "date_posted": "2026-11-20T10:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "as0000000000001",
+          "code": "AAA3",
+          "apply_url": "https://jobs.ashbyhq.com/pinecrest/9bb335d1-9f05-4034-aee9-e62a9b3dcf97/application",
+          "company": "Pinecrest Bank",
+          "job_title": "ML Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "as0000000000001",
+            "clean_title": "ML Engineer",
+            "company_name": "Pinecrest Bank",
+            "date_posted": "2026-12-05T17:31:27Z"
+          }
+        },
+        {
+          "stable_job_id": "lv0000000000001",
+          "code": "AAA4",
+          "apply_url": "https://jobs.lever.co/brightwave/993a3ed3-3014-432f-b0f4-28d300d58d9a/apply",
+          "company": "Brightwave",
+          "job_title": "Platform Engineer",
+          "location": "Pune, India",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "lv0000000000001",
+            "clean_title": "Platform Engineer",
+            "company_name": "Brightwave",
+            "date_posted": "2026-12-02T08:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "code": "b2",
+      "created_at": "2026-12-07T09:00:00Z",
+      "label": "intern roles",
+      "jobs": [
+        {
+          "stable_job_id": "zh0000000000001",
+          "code": "BBB1",
+          "apply_url": "https://acmerobotics.zohorecruit.in/jobs/Careers/189745000001430002",
+          "company": "acmerobotics",
+          "job_title": "Full Stack + AI Intern",
+          "location": "India (Remote)",
+          "job_metadata": {
+            "source": "zoho",
+            "job_id": "zh0000000000001",
+            "clean_title": "Full Stack + AI Intern",
+            "company_domain": "acmerobotics.com",
+            "date_posted": "2026-12-05T17:31:27Z"
+          }
+        },
+        {
+          "stable_job_id": "fd0000000000001",
+          "code": "BBB2",
+          "apply_url": "https://www.linkedin.com/jobs/view/4100000002/",
+          "company": "acme robotics global pvt ltd",
+          "job_title": "Full Stack + AI Intern",
+          "location": "India (Remote)",
+          "job_metadata": {
+            "source": "foundit",
+            "job_id": "fd0000000000001",
+            "clean_title": "Full Stack + AI Intern",
+            "date_posted": "2026-12-06T15:55:46.62272"
+          }
+        },
+        {
+          "stable_job_id": "li0000000000001",
+          "code": "BBB3",
+          "apply_url": "https://www.linkedin.com/jobs/view/4400000001/",
+          "company": "Stillwater Labs",
+          "job_title": "Urgent Hiring! SDE Intern (WFH) 2027 batch",
+          "location": "Gurugram, Haryana, India (Onsite)",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "li0000000000001",
+            "clean_title": "Urgent Hiring! SDE Intern (WFH) 2027 batch",
+            "date_posted": "2026-12-06T15:55:46.62272",
+            "collapsed_identities": [
+              "a1b2c3d4e5f60718"
+            ],
+            "siblings": [
+              {
+                "code": "ZZZ9",
+                "company": "Totally Different Co",
+                "title": "Sales Manager",
+                "location": "Mumbai"
+              }
+            ]
+          }
+        },
+        {
+          "stable_job_id": "un0000000000001",
+          "code": "BBB4",
+          "apply_url": "https://unstop.com/jobs/ai-intern-123456",
+          "company": "Harbourline",
+          "job_title": "AI Intern",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "un0000000000001",
+            "clean_title": "AI Intern",
+            "date_posted": "2026-12-04T00:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "cp0000000000001",
+          "code": "BBB5",
+          "apply_url": "https://careers.fernhollow.ai/openings/42",
+          "company": "Fernhollow",
+          "job_title": "Research Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "cp0000000000001",
+            "clean_title": "Research Engineer",
+            "date_posted": "2026-10-01T00:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "fb0000000000001",
+          "code": "BBB6",
+          "apply_url": null,
+          "company": "Quillon",
+          "job_title": "SRE",
+          "location": "Hyderabad, India",
+          "job_metadata": {
+            "source": "naukri",
+            "job_id": "fb0000000000001",
+            "clean_title": "SRE",
+            "job_url": "https://www.naukri.com/job-listings-sre-1",
+            "link": "https://example.invalid/ignored",
+            "date_posted": "2026-11-11T00:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "xx0000000000001",
+          "code": "BBB7",
+          "apply_url": null,
+          "company": "Nowhere",
+          "job_title": "Ghost Role",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "xx0000000000001",
+            "clean_title": "Ghost Role",
+            "date_posted": "2026-12-01T00:00:00Z"
+          }
+        }
+      ]
+    }
+  ]
+}
