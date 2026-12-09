@@ -97,6 +97,38 @@ class Listing:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class SourcePolicy:
+    """How one source is allowed to be treated (architecture.md §4.4).
+
+    A row, not a branch.  A source moving from scraped to authoritative —
+    because somebody found its ATS board — is an UPDATE, not a deploy, and the
+    two numbers that differ most between sources (`rps_limit`, which gets us
+    blocked, and `lambda_per_day`, which was measured at 0.4 days on one
+    source against 116 on another) are exactly the two that a constant in the
+    code would get wrong for every source but one.
+    """
+
+    source: str
+    source_class: SourceClass
+    rps_limit: float
+    daily_limit: int
+    lambda_per_day: float
+    min_ttl_s: int
+    max_ttl_s: int
+    enabled: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.source:
+            raise ValueError("source must not be empty")
+        if self.rps_limit <= 0:
+            raise ValueError(f"{self.source}: rps_limit must be positive")
+        if not 0 < self.lambda_per_day < 1:
+            raise ValueError(f"{self.source}: lambda_per_day must be in (0, 1)")
+        if not 0 < self.min_ttl_s < self.max_ttl_s:
+            raise ValueError(f"{self.source}: need 0 < min_ttl_s < max_ttl_s")
+
+
 # --------------------------------------------------------------------------- #
 #  observations
 # --------------------------------------------------------------------------- #

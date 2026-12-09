@@ -10,6 +10,7 @@ import pytest
 
 from liveness.scheduler.policy import (
     BudgetInfeasible,
+    backoff_ttl_s,
     exact_stale_fraction,
     expected_stale_fraction,
     next_check_at,
@@ -261,3 +262,49 @@ def test_an_impossible_hazard_is_refused() -> None:
         expected_stale_fraction([1.0], [1.0], lambda_per_day=0.0)
     with pytest.raises(ValueError, match="lambda_per_day"):
         priority(1.0, seconds_since_check=1.0, lambda_per_day=1.0)
+
+
+# --------------------------------------------------------------- backoff
+
+
+def test_backoff_doubles_from_the_floor() -> None:
+    """Added in Part 6, but it belongs here: it answers the same question as
+    `ttl_seconds` — when to look again — from different evidence."""
+    intervals = [backoff_ttl_s(n, base_ttl_s=MIN_TTL, max_ttl_s=MAX_TTL) for n in range(1, 6)]
+    assert intervals == [900.0, 1_800.0, 3_600.0, 7_200.0, 14_400.0]
+
+
+def test_backoff_stops_at_the_ceiling_rather_than_growing_without_bound() -> None:
+    """A source down for a month must still be retried eventually; `2**n`
+    without a cap reaches the heat death of the universe by failure 60."""
+    assert backoff_ttl_s(60, base_ttl_s=MIN_TTL, max_ttl_s=MAX_TTL) == MAX_TTL
+
+
+def test_jitter_spreads_retries_over_the_upper_half_of_the_interval() -> None:
+    """Enough spread to break synchronisation, not so much that a listing is
+    retried almost immediately after a failure."""
+    spread = [
+        backoff_ttl_s(3, base_ttl_s=MIN_TTL, max_ttl_s=MAX_TTL, jitter=j / 10) for j in range(10)
+    ]
+    assert max(spread) == 3_600.0
+    assert min(spread) == pytest.approx(1_980.0)
+    assert all(1_800.0 <= value <= 3_600.0 for value in spread)
+
+
+def test_backoff_refuses_to_be_called_for_a_success() -> None:
+    """`consecutive_fail` is zero on a listing that answered, and a caller
+    passing it here has confused the two rules. Silence would mean a healthy
+    popular job quietly moved onto the failure schedule."""
+    with pytest.raises(ValueError, match="backoff is for failures"):
+        backoff_ttl_s(0, base_ttl_s=MIN_TTL, max_ttl_s=MAX_TTL)
+
+
+@pytest.mark.parametrize("bad", [1.0, 1.5, -0.1])
+def test_an_out_of_range_jitter_is_refused(bad: float) -> None:
+    with pytest.raises(ValueError, match="jitter"):
+        backoff_ttl_s(1, base_ttl_s=MIN_TTL, max_ttl_s=MAX_TTL, jitter=bad)
+
+
+def test_a_factor_that_does_not_grow_is_refused() -> None:
+    with pytest.raises(ValueError, match="factor"):
+        backoff_ttl_s(3, base_ttl_s=MIN_TTL, max_ttl_s=MAX_TTL, factor=1.0)

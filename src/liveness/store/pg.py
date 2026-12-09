@@ -20,10 +20,17 @@ from datetime import UTC, datetime
 import asyncpg
 
 from liveness.domain.enums import Liveness, ProbeKind, RollupRule, SourceClass
-from liveness.domain.models import Job, JobVerdict, Listing, ListingObservation, Verdict
+from liveness.domain.models import (
+    Job,
+    JobVerdict,
+    Listing,
+    ListingObservation,
+    SourcePolicy,
+    Verdict,
+)
 from liveness.domain.rollup import roll_up
 from liveness.store.migrate import apply_all
-from liveness.store.ports import VerdictApplied
+from liveness.store.ports import Claim, VerdictApplied
 
 logger = logging.getLogger(__name__)
 
@@ -339,7 +346,7 @@ class PostgresLivenessStore:
 
     async def claim_due(
         self, source: str, *, limit: int, lease_s: int, now: datetime | None = None
-    ) -> list[Listing]:
+    ) -> list[Claim]:
         """Claim due listings, highest expected harm first.
 
         One statement.  `FOR UPDATE SKIP LOCKED` picks rows no other worker
@@ -372,6 +379,7 @@ class PostgresLivenessStore:
             WHERE l.stable_job_id = c.stable_job_id
             RETURNING l.stable_job_id, l.job_key, l.source, l.apply_url,
                       l.ats_board, l.ats_req_id, l.etag, l.last_modified,
+                      l.impressions, l.consecutive_fail,
                       (SELECT sp.source_class FROM source_policy sp
                         WHERE sp.source = l.source) AS source_class
             """,
@@ -381,19 +389,65 @@ class PostgresLivenessStore:
             float(lease_s),
         )
         return [
-            Listing(
-                stable_job_id=row["stable_job_id"],
-                job_key=row["job_key"],
-                source=row["source"],
-                source_class=SourceClass(row["source_class"]),
-                apply_url=row["apply_url"],
-                ats_board=row["ats_board"],
-                ats_req_id=row["ats_req_id"],
-                etag=row["etag"],
-                last_modified=row["last_modified"],
+            Claim(
+                listing=Listing(
+                    stable_job_id=row["stable_job_id"],
+                    job_key=row["job_key"],
+                    source=row["source"],
+                    source_class=SourceClass(row["source_class"]),
+                    apply_url=row["apply_url"],
+                    ats_board=row["ats_board"],
+                    ats_req_id=row["ats_req_id"],
+                    etag=row["etag"],
+                    last_modified=row["last_modified"],
+                ),
+                impressions=row["impressions"],
+                consecutive_fail=row["consecutive_fail"],
             )
             for row in rows
         ]
+
+    async def source_policies(self) -> list[SourcePolicy]:
+        rows = await self._pool.fetch(
+            """
+            SELECT source, source_class, rps_limit, daily_limit, lambda_per_day,
+                   min_ttl_s, max_ttl_s, enabled
+            FROM source_policy
+            ORDER BY source
+            """
+        )
+        return [
+            SourcePolicy(
+                source=row["source"],
+                source_class=SourceClass(row["source_class"]),
+                rps_limit=row["rps_limit"],
+                daily_limit=row["daily_limit"],
+                lambda_per_day=row["lambda_per_day"],
+                min_ttl_s=row["min_ttl_s"],
+                max_ttl_s=row["max_ttl_s"],
+                enabled=row["enabled"],
+            )
+            for row in rows
+        ]
+
+    async def impressions_for(self, source: str, *, limit: int = 100_000) -> list[float]:
+        """Popularity for one source's live listings, most popular first.
+
+        `state <> 1` uses the same partial index the claim query does: closed
+        listings are not rescheduled, so they are not part of the distribution
+        the budget is allocated across.
+        """
+        rows = await self._pool.fetch(
+            """
+            SELECT impressions FROM listing_liveness
+            WHERE source = $1 AND state <> 1
+            ORDER BY impressions DESC
+            LIMIT $2
+            """,
+            source,
+            limit,
+        )
+        return [float(row["impressions"]) for row in rows]
 
     async def bump_impressions(self, counts: Mapping[str, int]) -> None:
         if not counts:

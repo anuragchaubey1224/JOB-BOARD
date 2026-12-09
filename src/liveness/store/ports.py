@@ -25,7 +25,7 @@ from datetime import datetime
 from typing import Protocol
 
 from liveness.domain.enums import Liveness
-from liveness.domain.models import Job, JobVerdict, Listing, Verdict
+from liveness.domain.models import Job, JobVerdict, Listing, SourcePolicy, Verdict
 
 
 class CacheNotReady(RuntimeError):
@@ -54,6 +54,30 @@ class VerdictApplied:
     before: Liveness
     after: JobVerdict
     changed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Claim:
+    """A listing taken off the queue, with the scheduling state to put it back.
+
+    `Listing` deliberately carries only what a probe needs, so that a probe
+    adapter cannot reach for `impressions` or `next_check_at` — that
+    separation is what keeps the probe layer pure, and a test in Part 2
+    asserts those fields are absent from it.  But the sweeper *does* need
+    them: the sqrt-rule's only input is popularity, and backoff's only input
+    is the failure count.
+
+    So they travel beside the listing rather than inside it.  A probe is
+    handed `claim.listing` and can learn nothing else.
+    """
+
+    listing: Listing
+    impressions: int
+    consecutive_fail: int
+
+    @property
+    def stable_job_id(self) -> str:
+        return self.listing.stable_job_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +116,7 @@ class LivenessStore(Protocol):
 
     async def claim_due(
         self, source: str, *, limit: int, lease_s: int, now: datetime | None = None
-    ) -> list[Listing]:
+    ) -> list[Claim]:
         """Take a batch of due listings for exclusive work.
 
         `FOR UPDATE SKIP LOCKED` plus a lease: the lock holds for the statement,
@@ -134,6 +158,26 @@ class LivenessStore(Protocol):
 
     async def closed_job_keys(self) -> list[str]:
         """Every closed job, for rebuilding the cache from truth."""
+        ...
+
+    async def source_policies(self) -> list[SourcePolicy]:
+        """Every source's behaviour, as data (§4.4).
+
+        Read by the sweeper at the top of a cycle rather than baked in, which
+        is the point of the table: disabling a source that has started
+        blocking us is an UPDATE, and it takes effect on the next cycle.
+        """
+        ...
+
+    async def impressions_for(self, source: str, *, limit: int = 100_000) -> list[float]:
+        """Impression counts for one source's live listings, descending.
+
+        The input to `solve_k`, and a separate call because it is a different
+        cadence: the allocation constant is recomputed once a cycle, after
+        deck assembly has updated popularity, not once a batch.  Per batch it
+        would be a table scan per batch, which is the cost §7.3 exists to
+        avoid.
+        """
         ...
 
 

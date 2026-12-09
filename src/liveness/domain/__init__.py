@@ -18,7 +18,14 @@ from liveness.domain.identity import (
     stable_job_id,
     title_key,
 )
-from liveness.domain.models import Job, JobVerdict, Listing, ListingObservation, Verdict
+from liveness.domain.models import (
+    Job,
+    JobVerdict,
+    Listing,
+    ListingObservation,
+    SourcePolicy,
+    Verdict,
+)
 from liveness.domain.rollup import roll_up
 
 __all__ = [
@@ -30,6 +37,7 @@ __all__ = [
     "ProbeKind",
     "RollupRule",
     "SourceClass",
+    "SourcePolicy",
     "Verdict",
     "company_key",
     "job_key",

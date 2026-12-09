@@ -237,6 +237,42 @@ def priority(impressions: float, *, seconds_since_check: float, lambda_per_day: 
     return max(impressions, 0.0) * -math.expm1(-lam_per_s * seconds_since_check)
 
 
+def backoff_ttl_s(
+    consecutive_fail: int,
+    *,
+    base_ttl_s: float,
+    max_ttl_s: float,
+    factor: float = 2.0,
+    jitter: float = 0.0,
+) -> float:
+    """How long to wait after a probe that learned nothing (§8).
+
+    The popularity rule answers "how often is this job worth checking".  It is
+    the wrong question after a failure, where the answer depends on the
+    *source* being unwell rather than on the job being popular — a timing-out
+    host is one whose most popular jobs are exactly the ones worth not
+    hammering.  So a failed listing leaves the sqrt-rule entirely and comes
+    back on a doubling interval until it answers.
+
+    `jitter` is a fraction in [0, 1) that the caller supplies, typically
+    `random.random()`; the result is spread over `(cap/2, cap]`.  Not
+    decoration: without it, a source that fails a whole batch retries that
+    whole batch at the same instant, forever — which is indistinguishable,
+    from the source's side, from being attacked by the system that it just
+    stopped answering.  The default of 0 keeps it deterministic for tests, and
+    the sweeper passes a real number.
+    """
+    if consecutive_fail < 1:
+        raise ValueError(f"backoff is for failures; consecutive_fail was {consecutive_fail}")
+    if factor <= 1:
+        raise ValueError(f"factor must exceed 1, got {factor}")
+    if not 0.0 <= jitter < 1.0:
+        raise ValueError(f"jitter must be in [0, 1), got {jitter}")
+    _check_window(base_ttl_s, max_ttl_s + 1e-9)
+    cap = min(base_ttl_s * factor ** (consecutive_fail - 1), max_ttl_s)
+    return cap * (1.0 - 0.5 * jitter)
+
+
 def next_check_at(
     *, now: datetime, impressions: float, k: float, min_ttl_s: float, max_ttl_s: float
 ) -> datetime:

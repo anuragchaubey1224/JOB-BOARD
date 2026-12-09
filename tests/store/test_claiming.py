@@ -118,7 +118,7 @@ async def test_claiming_is_scoped_to_one_source(store) -> None:
     await seed_many(store, 3, source="unstop")
 
     linkedin = await store.claim_due("linkedin", limit=10, lease_s=300, now=NOW)
-    assert {listing.source for listing in linkedin} == {"linkedin"}
+    assert {claim.listing.source for claim in linkedin} == {"linkedin"}
     assert len(linkedin) == 3
 
 
@@ -143,9 +143,18 @@ async def test_nothing_due_claims_nothing(store) -> None:
 
 
 async def test_a_claimed_listing_carries_what_a_probe_needs(store) -> None:
-    await seed_many(store, 1)
-    listing = (await store.claim_due("linkedin", limit=1, lease_s=300, now=NOW))[0]
+    """And the scheduling state travels *beside* it, never inside it.
 
-    assert listing.apply_url.startswith("https://")
-    assert listing.source_class is SourceClass.HARD
-    assert not set(type(listing).__dataclass_fields__) & {"priority", "impressions"}
+    A `Claim` is a `Listing` plus the two numbers the sweeper needs to put the
+    row back — popularity for the sqrt-rule, failure count for backoff. Keeping
+    them off `Listing` is what stops a probe adapter reaching for them.
+    """
+    await seed_many(store, 1)
+    claim = (await store.claim_due("linkedin", limit=1, lease_s=300, now=NOW))[0]
+
+    assert claim.listing.apply_url.startswith("https://")
+    assert claim.listing.source_class is SourceClass.HARD
+    assert claim.impressions == 0
+    assert claim.consecutive_fail == 0
+    probe_fields = set(type(claim.listing).__dataclass_fields__)
+    assert not probe_fields & {"priority", "impressions", "consecutive_fail"}

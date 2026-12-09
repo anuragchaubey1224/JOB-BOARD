@@ -11,6 +11,7 @@ a derivation that needs a settings object is one nobody can check.
 
 from liveness.scheduler.policy import (
     BudgetInfeasible,
+    backoff_ttl_s,
     exact_stale_fraction,
     expected_stale_fraction,
     next_check_at,
@@ -25,6 +26,7 @@ from liveness.scheduler.quota import TokenBucket
 __all__ = [
     "BudgetInfeasible",
     "TokenBucket",
+    "backoff_ttl_s",
     "exact_stale_fraction",
     "expected_stale_fraction",
     "next_check_at",
