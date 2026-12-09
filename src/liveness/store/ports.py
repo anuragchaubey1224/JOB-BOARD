@@ -25,7 +25,14 @@ from datetime import datetime
 from typing import Protocol
 
 from liveness.domain.enums import Liveness
-from liveness.domain.models import Job, JobVerdict, Listing, SourcePolicy, Verdict
+from liveness.domain.models import (
+    DeckItem,
+    Job,
+    JobVerdict,
+    Listing,
+    SourcePolicy,
+    Verdict,
+)
 
 
 class CacheNotReady(RuntimeError):
@@ -54,6 +61,28 @@ class VerdictApplied:
     before: Liveness
     after: JobVerdict
     changed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StoreMetrics:
+    """What §10 asks for and the database can actually answer.
+
+    `false_close_rate` is absent, and its absence is the honest part: measuring
+    it needs ground truth about jobs we declared closed, which is exactly what
+    nobody has.  §10 names it as the guardrail metric; what stands in for it
+    until there is a sampling process is the rollup's refusal to close on weak
+    evidence, which is a property of the code rather than a number on a
+    dashboard.
+    """
+
+    jobs_total: int
+    jobs_by_state: dict[str, int]
+    listings_total: int
+    verdict_coverage: float
+    overdue_listings: int
+    sweeper_lag_s_p95: float
+    probes_24h_by_source: dict[str, int]
+    expected_stale_impression_rate: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +181,31 @@ class LivenessStore(Protocol):
         an INCR per impression — would be a million writes a cycle for a number
         already in hand (§7.3).
         """
+        ...
+
+    async def deck(self, deck_id: str) -> list[DeckItem]:
+        """A stored deck, in rank order.
+
+        §4.6 is blunt that deck tables are shown for the seam, not owned by
+        this system: on a real platform the deck read is already written and
+        only the gate is ours.  This exists so the demo has something to gate
+        and so the seam is a method rather than a paragraph.
+        """
+        ...
+
+    async def reroll(self, job_key: str, *, now: datetime | None = None) -> VerdictApplied:
+        """Re-decide a job from the observations already stored.  No probe.
+
+        For the one rule in §4.3 whose input does not arrive through a probe:
+        user reports.  Without this a job with enough reports would stay
+        visible until its next scheduled check, which on a cold listing is
+        half a day — and a reported job is by definition one users are
+        clicking right now.
+        """
+        ...
+
+    async def metrics(self, *, now: datetime | None = None) -> StoreMetrics:
+        """§10's measurable rows, in one round trip."""
         ...
 
     async def record_user_report(self, job_key: str, user_id: str) -> int:

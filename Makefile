@@ -53,6 +53,9 @@ config: ## print resolved configuration with the provenance of every number
 sim: ## recompute the scheduler's cost argument (architecture.md 7.2)
 	$(PY) -m liveness sim
 
+serve: ## run the API (needs `make up`)
+	$(PY) -m uvicorn liveness.api.app:app --reload --port 8000
+
 migrate: ## apply pending database migrations (needs `make up`)
 	$(PY) -m liveness migrate
 

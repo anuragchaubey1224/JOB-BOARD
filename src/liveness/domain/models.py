@@ -129,6 +129,20 @@ class SourcePolicy:
             raise ValueError(f"{self.source}: need 0 < min_ttl_s < max_ttl_s")
 
 
+@dataclass(frozen=True, slots=True)
+class DeckItem:
+    """One row of a precomputed deck.
+
+    Decks are assembled in batches and persisted; a deck read today may have
+    been built weeks ago, which is exactly why the read path has to filter
+    rather than trust what it stored.
+    """
+
+    job_key: str
+    rank: int
+    is_reserve: bool = False
+
+
 # --------------------------------------------------------------------------- #
 #  observations
 # --------------------------------------------------------------------------- #

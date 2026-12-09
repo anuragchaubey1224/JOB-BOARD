@@ -21,6 +21,7 @@ import asyncpg
 
 from liveness.domain.enums import Liveness, ProbeKind, RollupRule, SourceClass
 from liveness.domain.models import (
+    DeckItem,
     Job,
     JobVerdict,
     Listing,
@@ -30,7 +31,7 @@ from liveness.domain.models import (
 )
 from liveness.domain.rollup import roll_up
 from liveness.store.migrate import apply_all
-from liveness.store.ports import Claim, VerdictApplied
+from liveness.store.ports import Claim, StoreMetrics, VerdictApplied
 
 logger = logging.getLogger(__name__)
 
@@ -183,22 +184,37 @@ class PostgresLivenessStore:
             )
 
             await self._write_listing(conn, stable_job_id, verdict, next_check_at, moment)
-            observations = await self._observations(conn, job_key)
-            reports = await conn.fetchval(
-                "SELECT count(*) FROM user_report WHERE job_key = $1", job_key
-            )
-
-            rolled = roll_up(observations, now=moment, user_reports=reports or 0)
-            await self._write_job_verdict(conn, job_key, rolled, moment)
+            rolled = await self._decide(conn, job_key, moment)
             await self._write_probe_log(conn, stable_job_id, verdict)
 
-        previous = Liveness(before) if before is not None else Liveness.UNCERTAIN
-        return VerdictApplied(
-            job_key=job_key,
-            before=previous,
-            after=rolled,
-            changed=before is None or previous is not rolled.state,
+        return _applied(job_key, before, rolled)
+
+    async def reroll(self, job_key: str, *, now: datetime | None = None) -> VerdictApplied:
+        """Re-decide from what is already stored.  Same transaction shape as
+        `apply_verdict` without the listing write and the probe log, because
+        nothing was observed — only counted."""
+        moment = now or datetime.now(UTC)
+        async with self._pool.acquire() as conn, conn.transaction():
+            exists = await conn.fetchval("SELECT 1 FROM job WHERE job_key = $1 FOR UPDATE", job_key)
+            if exists is None:
+                raise KeyError(f"unknown job {job_key!r}")
+            before = await conn.fetchval(
+                "SELECT state FROM job_liveness WHERE job_key = $1", job_key
+            )
+            rolled = await self._decide(conn, job_key, moment)
+        return _applied(job_key, before, rolled)
+
+    async def _decide(self, conn: asyncpg.Connection, job_key: str, moment: datetime) -> JobVerdict:
+        """Roll up and store.  The half `apply_verdict` and `reroll` share, so
+        a verdict reached by counting reports is reached by the same rules as
+        one reached by probing."""
+        observations = await self._observations(conn, job_key)
+        reports = await conn.fetchval(
+            "SELECT count(*) FROM user_report WHERE job_key = $1", job_key
         )
+        rolled = roll_up(observations, now=moment, user_reports=reports or 0)
+        await self._write_job_verdict(conn, job_key, rolled, moment)
+        return rolled
 
     @staticmethod
     async def _write_listing(
@@ -405,6 +421,79 @@ class PostgresLivenessStore:
         )
         return None if row is None else _claim_from(row)
 
+    async def metrics(self, *, now: datetime | None = None) -> StoreMetrics:
+        """§10's rows, in one round trip.
+
+        One `fetchrow` with subqueries rather than six statements, because a
+        metrics endpoint that costs six round trips is one somebody turns the
+        scrape interval down on.
+        """
+        moment = now or datetime.now(UTC)
+        row = await self._pool.fetchrow(
+            """
+            SELECT
+              (SELECT count(*) FROM job)                                AS jobs_total,
+              (SELECT count(*) FROM listing_liveness)                   AS listings_total,
+              (SELECT count(*) FROM job_liveness WHERE state = 0)       AS jobs_open,
+              (SELECT count(*) FROM job_liveness WHERE state = 1)       AS jobs_closed,
+              (SELECT count(*) FROM job_liveness WHERE state = 2)       AS jobs_uncertain,
+              (SELECT count(*) FROM listing_liveness
+                WHERE state <> 1 AND next_check_at < $1)                AS overdue,
+              (SELECT coalesce(percentile_cont(0.95) WITHIN GROUP (
+                        ORDER BY extract(epoch FROM ($1 - next_check_at))), 0)
+                 FROM listing_liveness
+                WHERE state <> 1 AND next_check_at < $1)                AS lag_p95,
+              -- Expected stale-impression rate, computed from the schedule
+              -- actually in the table rather than from the sim's assumptions:
+              -- sum(imp * lambda * T / 2) / sum(imp), with lambda and T per
+              -- source (§4.4) and T the interval this listing is really on.
+              (SELECT coalesce(
+                        sum(l.impressions * sp.lambda_per_day
+                            * extract(epoch FROM (l.next_check_at - l.last_checked_at))
+                            / 86400.0 / 2.0)
+                        / nullif(sum(l.impressions), 0), 0)
+                 FROM listing_liveness l
+                 JOIN source_policy sp ON sp.source = l.source
+                WHERE l.state = 0 AND l.last_checked_at IS NOT NULL)    AS stale_rate
+            """,
+            moment,
+        )
+        spend = await self._pool.fetch(
+            """
+            SELECT l.source, count(*) AS n
+            FROM probe_log p JOIN listing_liveness l USING (stable_job_id)
+            -- $1 is cast explicitly: asyncpg sends it untyped and Postgres
+            -- cannot resolve `unknown - interval` on its own.
+            WHERE p.probed_at > $1::timestamptz - interval '1 day'
+            GROUP BY l.source ORDER BY l.source
+            """,
+            moment,
+        )
+        decided = row["jobs_open"] + row["jobs_closed"]
+        return StoreMetrics(
+            jobs_total=row["jobs_total"],
+            jobs_by_state={
+                "open": row["jobs_open"],
+                "closed": row["jobs_closed"],
+                "uncertain": row["jobs_uncertain"],
+            },
+            listings_total=row["listings_total"],
+            verdict_coverage=decided / row["jobs_total"] if row["jobs_total"] else 0.0,
+            overdue_listings=row["overdue"],
+            sweeper_lag_s_p95=float(row["lag_p95"]),
+            probes_24h_by_source={r["source"]: r["n"] for r in spend},
+            expected_stale_impression_rate=float(row["stale_rate"]),
+        )
+
+    async def deck(self, deck_id: str) -> list[DeckItem]:
+        rows = await self._pool.fetch(
+            "SELECT job_key, rank, is_reserve FROM deck_item WHERE deck_id = $1 ORDER BY rank",
+            deck_id,
+        )
+        return [
+            DeckItem(job_key=r["job_key"], rank=r["rank"], is_reserve=r["is_reserve"]) for r in rows
+        ]
+
     async def source_policies(self) -> list[SourcePolicy]:
         rows = await self._pool.fetch(
             """
@@ -546,4 +635,14 @@ def _claim_from(row: asyncpg.Record) -> Claim:
         consecutive_fail=row["consecutive_fail"],
         state=Liveness(row["state"]),
         last_checked_at=row["last_checked_at"],
+    )
+
+
+def _applied(job_key: str, before: int | None, rolled: JobVerdict) -> VerdictApplied:
+    previous = Liveness(before) if before is not None else Liveness.UNCERTAIN
+    return VerdictApplied(
+        job_key=job_key,
+        before=previous,
+        after=rolled,
+        changed=before is None or previous is not rolled.state,
     )

@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from liveness.domain.models import DeckItem
 from liveness.store.ports import Freshness
 
 
@@ -27,20 +28,6 @@ class GateSource(StrEnum):
     CACHE = "cache"  # Redis: the normal path, one round trip
     STORE = "store"  # Postgres: slower, same answer
     UNFILTERED = "unfiltered"  # neither was reachable — see `GatedDeck.verified`
-
-
-@dataclass(frozen=True, slots=True)
-class DeckItem:
-    """One row of a precomputed deck.
-
-    Decks are assembled in batches and persisted; a deck read today may have
-    been built weeks ago, which is exactly why the read path has to filter
-    rather than trust what it stored.
-    """
-
-    job_key: str
-    rank: int
-    is_reserve: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,3 +62,11 @@ class GatedDeck:
         than they are rebuilt, which is a staleness signal upstream of this
         system rather than inside it."""
         return sum(1 for item in self.items if item.promoted)
+
+
+# `DeckItem` lives in `domain` now rather than here.  Part 3 put it here
+# because the gate was the only thing that touched it; Part 8 made that false
+# — the store persists decks and the API reads them — so it moved to where
+# three layers can share it.  Re-exported because `gate.models.DeckItem` is
+# how the rest of the code and the tests already name it.
+__all__ = ["DeckItem", "GateSource", "GatedDeck", "ShownJob"]

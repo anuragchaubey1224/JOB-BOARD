@@ -29,6 +29,7 @@ import logging
 from datetime import UTC, datetime
 
 from liveness.domain.models import Verdict
+from liveness.domain.rollup import DEFAULT_REPORT_THRESHOLD
 from liveness.store.ports import LivenessCache, LivenessStore, VerdictApplied
 
 logger = logging.getLogger(__name__)
@@ -63,11 +64,31 @@ class LivenessWriter:
             await self._mirror(applied)
         return applied
 
-    async def report_unapplyable(self, job_key: str, user_id: str) -> int:
+    async def report_unapplyable(
+        self, job_key: str, user_id: str, *, threshold: int = DEFAULT_REPORT_THRESHOLD
+    ) -> tuple[int, VerdictApplied | None]:
         """A user could not apply.  The strongest evidence available and the
-        cheapest to collect — it is the only signal that comes from someone who
-        actually tried."""
-        return await self._store.record_user_report(job_key, user_id)
+        cheapest to collect — the only signal that comes from someone who
+        actually tried.
+
+        Recording it is not enough.  §4.3 rule 2 reads the report count, but
+        the rollup only runs when something is *probed*, so a job with enough
+        reports would stay visible until its next scheduled check — which on a
+        cold listing is half a day, and a reported job is by definition one
+        that users are clicking right now.  So crossing the threshold
+        re-decides the job immediately, with no network call.
+
+        Below the threshold nothing is re-rolled, because nothing can have
+        changed: no other §4.3 rule reads this count.
+        """
+        reports = await self._store.record_user_report(job_key, user_id)
+        if reports < threshold:
+            return reports, None
+
+        applied = await self._store.reroll(job_key)
+        if applied.changed:
+            await self._mirror(applied)
+        return reports, applied
 
     async def _mirror(self, applied: VerdictApplied) -> None:
         try:

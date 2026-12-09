@@ -11,6 +11,9 @@ dependencies = [
     "redis>=5.0",
     # part 4 — probes
     "httpx>=0.27",
+    # part 8 — api
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
 ]
 
 # Dependencies are added by the part that needs them, never in advance.

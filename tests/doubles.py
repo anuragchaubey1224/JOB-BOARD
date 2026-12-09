@@ -20,10 +20,16 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from liveness.domain.enums import Liveness, SourceClass
-from liveness.domain.models import JobVerdict, Listing, SourcePolicy, Verdict
+from liveness.domain.models import (
+    DeckItem,
+    JobVerdict,
+    Listing,
+    SourcePolicy,
+    Verdict,
+)
 from liveness.domain.rollup import RollupRule
 from liveness.probes.http import Response
-from liveness.store.ports import Claim, VerdictApplied
+from liveness.store.ports import Claim, StoreMetrics, VerdictApplied
 
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 
@@ -93,6 +99,9 @@ class RecordingStore:
         self._queue = list(claims)
         # Kept whole as well as queued: `claim_due` consumes, `claim` does not.
         self._all = list(claims)
+        self.decks: dict[str, list[DeckItem]] = {}
+        self.reports: dict[str, set[str]] = {}
+        self.known_jobs: set[str] = {c.listing.job_key for c in claims}
         self._policies = list(policies)
         self._impressions = dict(impressions or {})
         self.state: dict[str, Liveness] = {}
@@ -120,6 +129,61 @@ class RecordingStore:
     async def claim(self, stable_job_id: str) -> Claim | None:
         self.claim_calls.append({"stable_job_id": stable_job_id})
         return next((c for c in self._all if c.listing.stable_job_id == stable_job_id), None)
+
+    async def deck(self, deck_id: str) -> list[DeckItem]:
+        return list(self.decks.get(deck_id, []))
+
+    async def job_verdict(self, job_key: str) -> JobVerdict | None:
+        state = self.state.get(job_key)
+        if state is None:
+            return None
+        return JobVerdict(
+            state=state,
+            rule=RollupRule.ATS_AUTHORITY,
+            closed_at=NOW if state is Liveness.CLOSED else None,
+        )
+
+    async def closed_among(self, job_keys: Sequence[str]) -> set[str]:
+        return {k for k in job_keys if self.state.get(k) is Liveness.CLOSED}
+
+    async def record_user_report(self, job_key: str, user_id: str) -> int:
+        # Postgres refuses this through the foreign key; the double has to
+        # refuse it too, or an API test would pass against a store that
+        # accepts reports for jobs that do not exist.
+        if job_key not in self.known_jobs:
+            raise KeyError(job_key)
+        self.reports.setdefault(job_key, set()).add(user_id)
+        return len(self.reports[job_key])
+
+    async def reroll(self, job_key: str, *, now: datetime | None = None) -> VerdictApplied:
+        if job_key not in self.known_jobs:
+            raise KeyError(job_key)
+        before = self.state.get(job_key, Liveness.UNCERTAIN)
+        closed = len(self.reports.get(job_key, ())) >= 2
+        after = Liveness.CLOSED if closed else before
+        self.state[job_key] = after
+        return VerdictApplied(
+            job_key=job_key,
+            before=before,
+            after=JobVerdict(
+                state=after,
+                rule=RollupRule.USER_REPORTS,
+                closed_at=NOW if after is Liveness.CLOSED else None,
+            ),
+            changed=before is not after,
+        )
+
+    async def metrics(self, *, now: datetime | None = None) -> StoreMetrics:
+        return StoreMetrics(
+            jobs_total=len(self.known_jobs),
+            jobs_by_state={"open": 0, "closed": 0, "uncertain": len(self.known_jobs)},
+            listings_total=len(self._all),
+            verdict_coverage=0.0,
+            overdue_listings=0,
+            sweeper_lag_s_p95=0.0,
+            probes_24h_by_source={},
+            expected_stale_impression_rate=0.00095,
+        )
 
     async def apply_verdict(
         self,

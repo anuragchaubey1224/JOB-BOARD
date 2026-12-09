@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from liveness.domain.enums import Liveness, ProbeKind
+from liveness.domain.enums import Liveness, ProbeKind, RollupRule
 from liveness.domain.models import Verdict
 from liveness.store.memory import InMemoryLivenessCache, UnavailableCache
 from liveness.store.writer import LivenessWriter
@@ -106,7 +106,42 @@ async def test_rebuilding_from_truth_replaces_a_wrong_set(store, seeded) -> None
 
 
 async def test_a_user_report_is_counted_once_per_person(store, seeded) -> None:
+    """One person retrying a broken link three times is one report, not three.
+
+    The guard that makes the report rule safe to act on: §4.3 rule 2 closes a
+    job on two reports, so if a single frustrated user could supply both, the
+    cheapest evidence in the system would also be the easiest to forge.
+    """
     writer = LivenessWriter(store, InMemoryLivenessCache())
-    assert await writer.report_unapplyable("jobkey0000000001", "user-a") == 1
-    assert await writer.report_unapplyable("jobkey0000000001", "user-a") == 1
-    assert await writer.report_unapplyable("jobkey0000000001", "user-b") == 2
+    assert (await writer.report_unapplyable("jobkey0000000001", "user-a"))[0] == 1
+    assert (await writer.report_unapplyable("jobkey0000000001", "user-a"))[0] == 1
+    assert (await writer.report_unapplyable("jobkey0000000001", "user-b"))[0] == 2
+
+
+async def test_a_single_report_changes_nothing_yet(store, seeded) -> None:
+    """Below the threshold nothing is re-rolled, because nothing can have
+    changed — no other §4.3 rule reads this count."""
+    writer = LivenessWriter(store, InMemoryLivenessCache())
+    count, applied = await writer.report_unapplyable("jobkey0000000001", "user-a")
+    assert (count, applied) == (1, None)
+
+
+async def test_the_second_report_closes_the_job_without_a_probe(store, seeded) -> None:
+    """The gap Part 8 found. §4.3 rule 2 reads the report count, but the
+    rollup only ran when something was *probed* — so a job with enough reports
+    stayed visible until its next scheduled check. On a cold listing that is
+    half a day, and a reported job is by definition one users are clicking
+    right now.
+    """
+    cache = InMemoryLivenessCache()
+    writer = LivenessWriter(store, cache)
+    await writer.report_unapplyable("jobkey0000000001", "user-a")
+    count, applied = await writer.report_unapplyable("jobkey0000000001", "user-b")
+
+    assert count == 2
+    assert applied is not None
+    assert applied.changed is True
+    assert applied.after.state is Liveness.CLOSED
+    assert applied.after.rule is RollupRule.USER_REPORTS
+    # and the gate sees it immediately, with no probe anywhere in this test
+    assert await cache.closed_among(["jobkey0000000001"]) == {"jobkey0000000001"}

@@ -1,0 +1,91 @@
+"""Wire shapes.
+
+Separate from the domain types on purpose.  `JobVerdict` and `GatedDeck` are
+shaped by what the rollup and the gate need; a response is shaped by what a
+client needs and is a thing you are then stuck with.  Keeping them apart means
+a rename inside the domain is not a breaking API change, and an API field
+nobody uses is not a field the rollup has to carry.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class ShownJobOut(BaseModel):
+    job_key: str
+    rank: int
+    promoted: bool = Field(description="took the place of a job removed as closed (§4.6 reserves)")
+
+
+class DeckOut(BaseModel):
+    deck_id: str
+    items: list[ShownJobOut]
+    removed: list[str] = Field(description="job keys dropped as closed")
+    short: int = Field(description="places the reserves could not fill")
+    source: str = Field(description="cache | store | unfiltered")
+    verified: bool = Field(
+        description=(
+            "false only when neither store was reachable. Surface it rather "
+            "than ignore it: a board honest about being unverified is a "
+            "different product from one that silently pretends."
+        )
+    )
+
+
+class PreflightIn(BaseModel):
+    stable_job_id: str
+
+
+class PreflightOut(BaseModel):
+    stable_job_id: str
+    job_key: str
+    state: str = Field(description="open | closed | uncertain")
+    applyable: bool = Field(
+        description=(
+            "true for uncertain. Refusing an application because the system "
+            "could not reach a page charges its failure to the user."
+        )
+    )
+    probed: bool
+    reason: str
+    joined: bool = Field(description="answered by a probe another caller started")
+    checked_at: datetime | None
+    job_closed: bool = Field(description="this call removed the job for everyone")
+
+
+class ReportIn(BaseModel):
+    job_key: str
+    user_id: str
+
+
+class ReportOut(BaseModel):
+    job_key: str
+    reports: int = Field(description="distinct users, not submissions")
+    closed: bool = Field(description="this report crossed the threshold (§4.3 rule 2)")
+    state: str
+
+
+class MetricsOut(BaseModel):
+    """§10's table, minus the row that cannot honestly be filled in.
+
+    `false_close_rate` is the guardrail metric and it is **absent**: measuring
+    it needs ground truth about jobs we declared closed, which nobody has.
+    Reporting a zero there would be worse than reporting nothing.
+    """
+
+    jobs_total: int
+    jobs_by_state: dict[str, int]
+    listings_total: int
+    verdict_coverage: float
+    overdue_listings: int
+    sweeper_lag_s_p95: float
+    probes_24h_by_source: dict[str, int]
+    expected_stale_impression_rate: float
+    preflight_requests: int
+    preflight_probes: int
+    preflight_probe_rate: float
+    preflight_coalesced: int
+    preflight_by_reason: dict[str, int]
