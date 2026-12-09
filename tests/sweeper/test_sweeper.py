@@ -6,7 +6,7 @@ import json
 from datetime import timedelta
 
 import pytest
-from tests.sweeper.conftest import (
+from tests.doubles import (
     GREENHOUSE,
     NOW,
     Frozen,

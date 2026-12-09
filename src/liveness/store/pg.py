@@ -379,7 +379,7 @@ class PostgresLivenessStore:
             WHERE l.stable_job_id = c.stable_job_id
             RETURNING l.stable_job_id, l.job_key, l.source, l.apply_url,
                       l.ats_board, l.ats_req_id, l.etag, l.last_modified,
-                      l.impressions, l.consecutive_fail,
+                      l.impressions, l.consecutive_fail, l.state, l.last_checked_at,
                       (SELECT sp.source_class FROM source_policy sp
                         WHERE sp.source = l.source) AS source_class
             """,
@@ -388,24 +388,22 @@ class PostgresLivenessStore:
             limit,
             float(lease_s),
         )
-        return [
-            Claim(
-                listing=Listing(
-                    stable_job_id=row["stable_job_id"],
-                    job_key=row["job_key"],
-                    source=row["source"],
-                    source_class=SourceClass(row["source_class"]),
-                    apply_url=row["apply_url"],
-                    ats_board=row["ats_board"],
-                    ats_req_id=row["ats_req_id"],
-                    etag=row["etag"],
-                    last_modified=row["last_modified"],
-                ),
-                impressions=row["impressions"],
-                consecutive_fail=row["consecutive_fail"],
-            )
-            for row in rows
-        ]
+        return [_claim_from(row) for row in rows]
+
+    _CLAIM_COLUMNS = """
+        l.stable_job_id, l.job_key, l.source, l.apply_url, l.ats_board,
+        l.ats_req_id, l.etag, l.last_modified, l.impressions,
+        l.consecutive_fail, l.state, l.last_checked_at,
+        (SELECT sp.source_class FROM source_policy sp WHERE sp.source = l.source)
+            AS source_class
+    """
+
+    async def claim(self, stable_job_id: str) -> Claim | None:
+        row = await self._pool.fetchrow(
+            f"SELECT {self._CLAIM_COLUMNS} FROM listing_liveness l WHERE l.stable_job_id = $1",
+            stable_job_id,
+        )
+        return None if row is None else _claim_from(row)
 
     async def source_policies(self) -> list[SourcePolicy]:
         rows = await self._pool.fetch(
@@ -524,3 +522,28 @@ class PostgresLivenessStore:
     async def closed_job_keys(self) -> list[str]:
         rows = await self._pool.fetch("SELECT job_key FROM job_liveness WHERE state = 1")
         return [row["job_key"] for row in rows]
+
+
+def _claim_from(row: asyncpg.Record) -> Claim:
+    """One place that turns a `listing_liveness` row into a `Claim`.
+
+    Both reads go through it — the batch claim and preflight's single-row one
+    — so the two cannot drift into disagreeing about what a claim contains.
+    """
+    return Claim(
+        listing=Listing(
+            stable_job_id=row["stable_job_id"],
+            job_key=row["job_key"],
+            source=row["source"],
+            source_class=SourceClass(row["source_class"]),
+            apply_url=row["apply_url"],
+            ats_board=row["ats_board"],
+            ats_req_id=row["ats_req_id"],
+            etag=row["etag"],
+            last_modified=row["last_modified"],
+        ),
+        impressions=row["impressions"],
+        consecutive_fail=row["consecutive_fail"],
+        state=Liveness(row["state"]),
+        last_checked_at=row["last_checked_at"],
+    )

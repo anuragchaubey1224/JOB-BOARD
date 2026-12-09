@@ -273,6 +273,37 @@ def backoff_ttl_s(
     return cap * (1.0 - 0.5 * jitter)
 
 
+def interval_after_probe(
+    *,
+    is_failure: bool,
+    impressions: float,
+    consecutive_fail: int,
+    k: float,
+    min_ttl_s: float,
+    max_ttl_s: float,
+    jitter: float = 0.0,
+) -> float:
+    """When to look again, from whichever evidence applies.
+
+    Two callers, and they must not disagree.  The sweeper reschedules after a
+    swept probe; preflight reschedules after a clicked one — and if preflight
+    used a different rule, a click would quietly move a job onto a schedule
+    the budget was never solved for.  §5.6's "clicks subsidise the sweep" only
+    works if a clicked probe counts as the same probe.
+
+    `consecutive_fail` is the count *before* this probe; a failure makes it one
+    higher.
+    """
+    if is_failure:
+        return backoff_ttl_s(
+            consecutive_fail + 1,
+            base_ttl_s=min_ttl_s,
+            max_ttl_s=max_ttl_s,
+            jitter=jitter,
+        )
+    return ttl_seconds(impressions, k=k, min_ttl_s=min_ttl_s, max_ttl_s=max_ttl_s)
+
+
 def next_check_at(
     *, now: datetime, impressions: float, k: float, min_ttl_s: float, max_ttl_s: float
 ) -> datetime:

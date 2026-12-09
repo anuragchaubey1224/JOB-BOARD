@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from tests.sweeper.conftest import RecordingStore, policy
+from tests.doubles import RecordingStore, policy
 
 from liveness.scheduler.policy import spend_rps, ttl_seconds
 from liveness.sweeper.plan import plan_source

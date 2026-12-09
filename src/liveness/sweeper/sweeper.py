@@ -44,7 +44,7 @@ from liveness.probes.ats import (
 )
 from liveness.probes.http import Fetcher, FetchFailed
 from liveness.probes.probe import HttpProbe
-from liveness.scheduler.policy import backoff_ttl_s, ttl_seconds
+from liveness.scheduler.policy import interval_after_probe
 from liveness.store.ports import Claim, LivenessStore
 from liveness.store.writer import LivenessWriter
 from liveness.sweeper.plan import SourcePlan, plan_source
@@ -278,18 +278,14 @@ class Sweeper:
         own `k`. Nothing is computed here; both branches call Part 5.
         """
         policy = plan.policy
-        if verdict.is_failure:
-            return backoff_ttl_s(
-                claim.consecutive_fail + 1,
-                base_ttl_s=policy.min_ttl_s,
-                max_ttl_s=policy.max_ttl_s,
-                jitter=self._jitter(),
-            )
-        return ttl_seconds(
-            claim.impressions,
+        return interval_after_probe(
+            is_failure=verdict.is_failure,
+            impressions=claim.impressions,
+            consecutive_fail=claim.consecutive_fail,
             k=plan.k,
             min_ttl_s=policy.min_ttl_s,
             max_ttl_s=policy.max_ttl_s,
+            jitter=self._jitter(),
         )
 
 

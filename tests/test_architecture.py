@@ -42,7 +42,10 @@ ALLOWED: dict[str, set[str]] = {
     # part 6
     "sweeper": {"domain", "store", "probes", "scheduler", "config"},
     # part 7
-    "preflight": {"domain", "store", "probes", "config"},
+    # Part 7 reschedules what it probes (§5.6 "clicks subsidise the sweep"),
+    # so it needs the same interval rule the sweeper uses — sharing it is the
+    # point, duplicating it would be the bug.
+    "preflight": {"domain", "store", "probes", "scheduler", "config"},
     # part 9
     "adapters": {"domain", "store"},
     # part 5 / 10

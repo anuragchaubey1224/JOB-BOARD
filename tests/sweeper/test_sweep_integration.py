@@ -14,7 +14,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.sweeper.conftest import ScriptedFetcher, Ticking, ok
+from tests.doubles import ScriptedFetcher, Ticking, ok
 
 from liveness.domain.enums import Liveness, SourceClass
 from liveness.domain.models import Job, Listing

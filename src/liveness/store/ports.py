@@ -74,10 +74,22 @@ class Claim:
     listing: Listing
     impressions: int
     consecutive_fail: int
+    state: Liveness = Liveness.UNCERTAIN
+    last_checked_at: datetime | None = None
 
     @property
     def stable_job_id(self) -> str:
         return self.listing.stable_job_id
+
+    def age_s(self, now: datetime) -> float | None:
+        """Seconds since this listing was last checked, or `None` if never.
+
+        `None` and "a very large number" are different answers and preflight
+        treats them differently, so they are different values here too.
+        """
+        if self.last_checked_at is None:
+            return None
+        return (now - self.last_checked_at).total_seconds()
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +170,22 @@ class LivenessStore(Protocol):
 
     async def closed_job_keys(self) -> list[str]:
         """Every closed job, for rebuilding the cache from truth."""
+        ...
+
+    async def claim(self, stable_job_id: str) -> Claim | None:
+        """One listing by id, for preflight.  **Not leased.**
+
+        `claim_due` leases because a batch is worked over minutes and two
+        workers must not take the same row.  Preflight is one synchronous
+        probe on a user's click: leasing would hide the listing from the
+        sweeper for five minutes to protect a half-second of work, and the
+        write at the end pushes `next_check_at` forward anyway.
+
+        A preflight and a sweep can therefore race on the same listing.  They
+        are two honest observations seconds apart, `apply_verdict` serialises
+        them on the job row, and the later one wins — which is the one that
+        should.
+        """
         ...
 
     async def source_policies(self) -> list[SourcePolicy]:
