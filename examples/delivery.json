@@ -1,0 +1,180 @@
+{
+  "batches": [
+    {
+      "code": "demo-1",
+      "created_at": "2026-12-07T09:00:00Z",
+      "label": "engineering",
+      "jobs": [
+        {
+          "stable_job_id": "gh0000000000001",
+          "code": "gh000000",
+          "apply_url": "https://job-boards.greenhouse.io/northwind/jobs/7723230001",
+          "company": "Northwind Analytics",
+          "job_title": "Backend Engineer",
+          "location": "Bangalore, Karnataka, India (Onsite)",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000001",
+            "clean_title": "Backend Engineer",
+            "date_posted": "2026-09-14T10:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "gh0000000000002",
+          "code": "gh000000",
+          "apply_url": "https://job-boards.greenhouse.io/northwind/jobs/7723230002",
+          "company": "Northwind Analytics",
+          "job_title": "Data Engineer",
+          "location": "Bangalore, Karnataka, India (Onsite)",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000002",
+            "clean_title": "Data Engineer",
+            "date_posted": "2026-09-14T10:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "gh0000000000003",
+          "code": "gh000000",
+          "apply_url": "https://job-boards.greenhouse.io/northwind/jobs/7723230003",
+          "company": "Northwind Analytics",
+          "job_title": "Infrastructure Engineer",
+          "location": "Bangalore, Karnataka, India (Onsite)",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000003",
+            "clean_title": "Infrastructure Engineer",
+            "date_posted": "2026-09-14T10:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "as0000000000001",
+          "code": "as000000",
+          "apply_url": "https://jobs.ashbyhq.com/pinecrest/9bb335d1-9f05-4034-aee9-e62a9b3dcf97/application",
+          "company": "Pinecrest Bank",
+          "job_title": "ML Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "as0000000000001",
+            "clean_title": "ML Engineer",
+            "date_posted": "2026-12-01T09:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "lv0000000000001",
+          "code": "lv000000",
+          "apply_url": "https://jobs.lever.co/brightwave/993a3ed3-3014-432f-b0f4-28d300d58d9a/apply",
+          "company": "Brightwave",
+          "job_title": "Platform Engineer",
+          "location": "Pune, India",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "lv0000000000001",
+            "clean_title": "Platform Engineer",
+            "date_posted": "2026-11-28T08:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "zh0000000000001",
+          "code": "zh000000",
+          "apply_url": "https://acmerobotics.zohorecruit.in/jobs/Careers/189745000001430002",
+          "company": "acmerobotics",
+          "job_title": "Full Stack + AI Intern",
+          "location": "India (Remote)",
+          "job_metadata": {
+            "source": "zoho",
+            "job_id": "zh0000000000001",
+            "clean_title": "Full Stack + AI Intern",
+            "date_posted": "2026-12-05T17:31:27Z",
+            "company_domain": "acmerobotics.com"
+          }
+        },
+        {
+          "stable_job_id": "fd0000000000001",
+          "code": "fd000000",
+          "apply_url": "https://www.linkedin.com/jobs/view/4100000002/",
+          "company": "acme robotics global pvt ltd",
+          "job_title": "Full Stack + AI Intern",
+          "location": "India (Remote)",
+          "job_metadata": {
+            "source": "foundit",
+            "job_id": "fd0000000000001",
+            "clean_title": "Full Stack + AI Intern",
+            "date_posted": "2026-12-06T15:55:46.62272"
+          }
+        },
+        {
+          "stable_job_id": "li0000000000001",
+          "code": "li000000",
+          "apply_url": "https://www.linkedin.com/jobs/view/4400000001/",
+          "company": "Stillwater Labs",
+          "job_title": "SDE Intern",
+          "location": "Gurugram, Haryana, India (Onsite)",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "li0000000000001",
+            "clean_title": "SDE Intern",
+            "date_posted": "2026-12-06T15:55:46.62272"
+          }
+        },
+        {
+          "stable_job_id": "li0000000000002",
+          "code": "li000000",
+          "apply_url": "https://www.linkedin.com/jobs/view/4400000002/",
+          "company": "Harbourline",
+          "job_title": "Backend Intern",
+          "location": "Gurugram, Haryana, India (Onsite)",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "li0000000000002",
+            "clean_title": "Backend Intern",
+            "date_posted": "2026-11-02T11:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "li0000000000003",
+          "code": "li000000",
+          "apply_url": "https://www.linkedin.com/jobs/view/4400000003/",
+          "company": "Fernhollow",
+          "job_title": "ML Intern",
+          "location": "Gurugram, Haryana, India (Onsite)",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "li0000000000003",
+            "clean_title": "ML Intern",
+            "date_posted": "2026-08-01T11:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "un0000000000001",
+          "code": "un000000",
+          "apply_url": "https://unstop.com/jobs/ai-intern-123456",
+          "company": "Harbourline",
+          "job_title": "AI Intern",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "un0000000000001",
+            "clean_title": "AI Intern",
+            "date_posted": "2026-12-04T00:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "cp0000000000001",
+          "code": "cp000000",
+          "apply_url": "https://careers.fernhollow.ai/openings/42",
+          "company": "Fernhollow",
+          "job_title": "Research Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "cp0000000000001",
+            "clean_title": "Research Engineer",
+            "date_posted": "2026-10-01T00:00:00Z"
+          }
+        }
+      ]
+    }
+  ]
+}

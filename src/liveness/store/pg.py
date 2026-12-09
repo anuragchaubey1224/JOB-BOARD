@@ -116,6 +116,51 @@ class PostgresLivenessStore:
             job.first_seen_at,
         )
 
+    async def hazard_exposure(self) -> dict[str, tuple[int, float]]:
+        """Observed closures and listing-days, per source, from `probe_log`.
+
+        One row per listing first: the first time it was seen **open**, its
+        last observation, and the first time it was seen closed.  Exposure
+        runs from the first open observation to the closure, or to the last
+        observation when it is still open — which is what makes open listings
+        *censored* rather than excluded.  Excluding them would count only the
+        listings that died and bias the hazard upward.
+
+        A listing that was already closed the first time we looked is dropped
+        entirely.  We never watched it while it was open, so it carries an
+        event with no exposure: a left-truncated observation masquerading as
+        an instantaneous failure.
+        """
+        rows = await self._pool.fetch(
+            """
+            WITH observed AS (
+                SELECT stable_job_id,
+                       min(probed_at) FILTER (WHERE outcome = 0)  AS first_open,
+                       max(probed_at)                             AS last_seen,
+                       min(probed_at) FILTER (WHERE outcome = 1)  AS closed_at
+                FROM probe_log
+                GROUP BY stable_job_id
+            )
+            SELECT l.source,
+                   count(*) FILTER (WHERE o.closed_at IS NOT NULL)  AS closures,
+                   coalesce(sum(extract(epoch FROM (
+                       coalesce(o.closed_at, o.last_seen) - o.first_open
+                   ))), 0) / 86400.0                                AS exposure_days
+            FROM observed o
+            JOIN listing_liveness l USING (stable_job_id)
+            -- A listing we never saw open tells us nothing about how fast
+            -- open listings close: it was already shut when we arrived, so
+            -- its "event" is an artefact of when we started looking, not a
+            -- transition we observed. Counting it would inflate the numerator
+            -- with no matching exposure in the denominator.
+            WHERE o.first_open IS NOT NULL
+              AND (o.closed_at IS NULL OR o.closed_at > o.first_open)
+            GROUP BY l.source
+            ORDER BY l.source
+            """
+        )
+        return {r["source"]: (r["closures"], float(r["exposure_days"])) for r in rows}
+
     async def company_keys(self) -> list[str]:
         """Distinct `company_key`s, for ingest's identity resolver."""
         rows = await self._pool.fetch("SELECT DISTINCT company_key FROM job")
@@ -484,14 +529,38 @@ class PostgresLivenessStore:
         )
         spend = await self._pool.fetch(
             """
-            SELECT l.source, count(*) AS n
-            FROM probe_log p JOIN listing_liveness l USING (stable_job_id)
+            SELECT l.source, count(*) AS n,
+                   max(sp.daily_limit) AS daily_limit
+            FROM probe_log p
+            JOIN listing_liveness l USING (stable_job_id)
+            LEFT JOIN source_policy sp ON sp.source = l.source
             -- $1 is cast explicitly: asyncpg sends it untyped and Postgres
             -- cannot resolve `unknown - interval` on its own.
             WHERE p.probed_at > $1::timestamptz - interval '1 day'
             GROUP BY l.source ORDER BY l.source
             """,
             moment,
+        )
+        provenance = await self._pool.fetch(
+            "SELECT decided_by, count(*) AS n FROM job_liveness "
+            "GROUP BY decided_by ORDER BY decided_by"
+        )
+        lag = await self._pool.fetchrow(
+            """
+            WITH closed AS (
+                SELECT stable_job_id,
+                       min(probed_at) FILTER (WHERE outcome = 1)  AS shut,
+                       max(probed_at) FILTER (WHERE outcome = 0)  AS last_open
+                FROM probe_log
+                GROUP BY stable_job_id
+            )
+            SELECT coalesce(percentile_cont(0.5) WITHIN GROUP (
+                     ORDER BY extract(epoch FROM (shut - last_open))), 0) AS p50,
+                   coalesce(percentile_cont(0.95) WITHIN GROUP (
+                     ORDER BY extract(epoch FROM (shut - last_open))), 0) AS p95
+            FROM closed
+            WHERE shut IS NOT NULL AND last_open IS NOT NULL AND shut > last_open
+            """
         )
         decided = row["jobs_open"] + row["jobs_closed"]
         return StoreMetrics(
@@ -507,6 +576,12 @@ class PostgresLivenessStore:
             sweeper_lag_s_p95=float(row["lag_p95"]),
             probes_24h_by_source={r["source"]: r["n"] for r in spend},
             expected_stale_impression_rate=float(row["stale_rate"]),
+            quota_utilisation={
+                r["source"]: r["n"] / r["daily_limit"] for r in spend if r["daily_limit"]
+            },
+            verdicts_by_rule={RollupRule(r["decided_by"]).name.lower(): r["n"] for r in provenance},
+            closure_detection_lag_s_p50=float(lag["p50"]),
+            closure_detection_lag_s_p95=float(lag["p95"]),
         )
 
     async def deck(self, deck_id: str) -> list[DeckItem]:

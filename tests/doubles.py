@@ -173,6 +173,12 @@ class RecordingStore:
             changed=before is not after,
         )
 
+    async def hazard_exposure(self) -> dict[str, tuple[int, float]]:
+        return {}
+
+    async def company_keys(self) -> list[str]:
+        return sorted({c.listing.job_key for c in self._all})
+
     async def metrics(self, *, now: datetime | None = None) -> StoreMetrics:
         return StoreMetrics(
             jobs_total=len(self.known_jobs),
@@ -183,6 +189,10 @@ class RecordingStore:
             sweeper_lag_s_p95=0.0,
             probes_24h_by_source={},
             expected_stale_impression_rate=0.00095,
+            quota_utilisation={},
+            verdicts_by_rule={},
+            closure_detection_lag_s_p50=0.0,
+            closure_detection_lag_s_p95=0.0,
         )
 
     async def apply_verdict(

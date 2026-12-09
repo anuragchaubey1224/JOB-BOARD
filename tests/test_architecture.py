@@ -48,6 +48,23 @@ ALLOWED: dict[str, set[str]] = {
     "preflight": {"domain", "store", "probes", "scheduler", "config"},
     # part 9
     "adapters": {"domain", "store"},
+    # part 10 — pure arithmetic over counts the store supplies
+    "metrics": set(),
+    # part 10 — the demo is an entry point, like __main__: it wires the real
+    # system together and replaces exactly one seam, the network.
+    "demo": {
+        "adapters",
+        "config",
+        "domain",
+        "gate",
+        "metrics",
+        "preflight",
+        "probes",
+        "scheduler",
+        "sim",
+        "store",
+        "sweeper",
+    },
     # part 5 / 10
     "sim": {"domain", "scheduler", "config"},
     # part 8 — wiring only

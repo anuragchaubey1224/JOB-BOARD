@@ -84,6 +84,19 @@ class MetricsOut(BaseModel):
     sweeper_lag_s_p95: float
     probes_24h_by_source: dict[str, int]
     expected_stale_impression_rate: float
+    quota_utilisation: dict[str, float] = Field(
+        description="probes used / daily_limit, per source (§10 cost row)"
+    )
+    verdicts_by_rule: dict[str, int] = Field(
+        description="which §4.3 rule settled each verdict — P7 traceability, in aggregate"
+    )
+    closure_detection_lag_s_p50: float
+    closure_detection_lag_s_p95: float = Field(
+        description=(
+            "observed window a closed job stayed visible — the empirical "
+            "companion to expected_stale_impression_rate, which is modelled"
+        )
+    )
     preflight_requests: int
     preflight_probes: int
     preflight_probe_rate: float

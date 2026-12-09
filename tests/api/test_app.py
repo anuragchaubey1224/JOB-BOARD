@@ -275,10 +275,11 @@ def test_only_the_composition_root_opens_a_connection() -> None:
 
     Two kinds are exempt, and only two:
 
-    * **entry points** — `api/runtime.py` and `__main__.py`. A process has to
-      start somewhere, and these are the somewheres. There are two because
-      the API and the CLI are two processes, which is itself deliberate: a
-      slow probe must not occupy a worker a user's Apply click needs.
+    * **entry points** — `api/runtime.py`, `__main__.py` and `demo.py`. A
+      process has to start somewhere, and these are the somewheres. There are
+      three because the API, the CLI and the demo are three processes; the
+      first two being separate is itself deliberate, since a slow probe must
+      not occupy a worker a user's Apply click needs.
     * **driver adapters** — `store/pg.py` and `store/redis_cache.py`, each of
       which exposes one small `connect`-shaped function *for an entry point to
       call*. The entry point still decides; the adapter just knows the dialect.
@@ -287,7 +288,7 @@ def test_only_the_composition_root_opens_a_connection() -> None:
     deciding where its own dependencies come from, and the next test that
     touches it will need a database.
     """
-    entry_points = {"runtime.py", "__main__.py"}
+    entry_points = {"runtime.py", "__main__.py", "demo.py"}
     driver_adapters = {"pg.py", "redis_cache.py"}
     openers = {"connect", "create_pool", "from_url", "AsyncClient"}
 
@@ -311,11 +312,16 @@ def test_the_rule_above_would_actually_catch_something() -> None:
     So: the exempt modules must really be the ones opening connections.
     """
     found = set()
-    for name in ("api/runtime.py", "store/pg.py", "store/redis_cache.py"):
+    for name in ("api/runtime.py", "demo.py", "store/pg.py", "store/redis_cache.py"):
         source = pathlib.Path("src/liveness") / name
         for node in ast.walk(ast.parse(source.read_text())):
             if isinstance(node, ast.Call):
                 called = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
                 if called in {"connect", "create_pool", "from_url", "AsyncClient"}:
                     found.add(name)
-    assert found == {"api/runtime.py", "store/pg.py", "store/redis_cache.py"}
+    assert found == {
+        "api/runtime.py",
+        "demo.py",
+        "store/pg.py",
+        "store/redis_cache.py",
+    }

@@ -83,6 +83,22 @@ class StoreMetrics:
     sweeper_lag_s_p95: float
     probes_24h_by_source: dict[str, int]
     expected_stale_impression_rate: float
+    #: Probes used in the last day as a share of `source_policy.daily_limit`.
+    #: §10's cost row.  Above 1.0 means the source is being over-probed and
+    #: the quota is not holding; near 0 means budget is going unspent while
+    #: `sweeper_lag` may be rising, which is a different fault with the same
+    #: symptom.
+    quota_utilisation: dict[str, float]
+    #: Which §4.3 rule settled each job's verdict.  P7 says a close must be
+    #: traceable to an observation; this is that traceability in aggregate,
+    #: and it is the first place a misbehaving rule shows up.
+    verdicts_by_rule: dict[str, int]
+    #: Seconds between the last probe that saw a listing open and the first
+    #: that saw it closed — the window a closed job stayed visible in.  The
+    #: empirical companion to `expected_stale_impression_rate`, which is
+    #: modelled from the schedule rather than observed.
+    closure_detection_lag_s_p50: float
+    closure_detection_lag_s_p95: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +149,15 @@ class LivenessStore(Protocol):
     """Truth.  One writer, one transaction per verdict."""
 
     async def upsert_job(self, job: Job) -> None: ...
+
+    async def hazard_exposure(self) -> dict[str, tuple[int, float]]:
+        """Per source, `(closures observed, listing-days observed)`.
+
+        The two numbers an exponential hazard fit needs, and nothing else.
+        Returning counts rather than a rate keeps the arithmetic in
+        `metrics.hazard`, where it can be checked by hand without a database.
+        """
+        ...
 
     async def company_keys(self) -> list[str]:
         """Every canonical company key already stored.
