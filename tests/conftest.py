@@ -39,10 +39,45 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.delenv(key, raising=False)
 
 
+#: Integration tests get their **own** database and their own Redis index.
+#:
+#: They used to share both with `make demo`, and the `store` fixture opens by
+#: truncating every table — so running the suite silently destroyed whatever
+#: the demo had just built. That is a bad half-hour to have ten minutes before
+#: an interview, and it is also just wrong: a test that can delete another
+#: process's data is not isolated.
+TEST_DB_SUFFIX = "_test"
+TEST_REDIS_DB = 1
+
+
+def _test_dsn(dsn: str) -> str:
+    base, _, name = dsn.rpartition("/")
+    name, sep, query = name.partition("?")
+    if name.endswith(TEST_DB_SUFFIX):
+        return dsn
+    return f"{base}/{name}{TEST_DB_SUFFIX}{sep}{query}"
+
+
+def _test_redis_url(url: str) -> str:
+    base, _, _index = url.rpartition("/")
+    return f"{base}/{TEST_REDIS_DB}"
+
+
 @pytest.fixture
 def settings() -> Settings:
-    """Defaults only — no `.env`, no inherited environment."""
-    return Settings(_env_file=None)
+    """Defaults only — no `.env`, no inherited environment, and pointed at the
+    test database rather than the one `make demo` and `make serve` use."""
+    defaults = Settings(_env_file=None)
+    return defaults.model_copy(
+        update={
+            "store": defaults.store.model_copy(
+                update={
+                    "postgres_dsn": _test_dsn(defaults.store.postgres_dsn),
+                    "redis_url": _test_redis_url(defaults.store.redis_url),
+                }
+            )
+        }
+    )
 
 
 # --------------------------------------------------------------- integration
@@ -53,9 +88,28 @@ def settings() -> Settings:
 # reproduce.
 
 
+async def _ensure_database(dsn: str) -> None:
+    """Create the test database if it is not there yet.
+
+    Done here rather than in docker-compose so a fresh checkout needs no extra
+    step: `make up && make test-int` works, and the demo database is never
+    touched.
+    """
+    base, _, name = dsn.rpartition("/")
+    name = name.partition("?")[0]
+    admin = await asyncpg.connect(f"{base}/postgres")
+    try:
+        exists = await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", name)
+        if not exists:
+            await admin.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await admin.close()
+
+
 @pytest.fixture
 async def pool(settings: Settings) -> AsyncIterator[asyncpg.Pool]:
     try:
+        await _ensure_database(settings.store.postgres_dsn)
         created = await asyncpg.create_pool(settings.store.postgres_dsn, min_size=1, max_size=8)
     except OSError as exc:  # pragma: no cover - depends on the machine
         pytest.skip(f"postgres unavailable: {exc}. Run `make up`.")

@@ -35,8 +35,17 @@ class DeckOut(BaseModel):
     )
 
 
+#: The ids `make demo` produces. They are deterministic — `stable_job_id`
+#: comes from the payload and `job_key` is content-addressed from it — so
+#: these stay correct across runs, and Swagger UI's "Try it out" works on the
+#: first click instead of asking an interviewer to go and find an id.
+#: `test_the_openapi_examples_resolve` fails if they ever stop resolving.
+DEMO_STABLE_JOB_ID = "cp0000000000002"
+DEMO_JOB_KEY = "11c8d2d8a447e59c"
+
+
 class PreflightIn(BaseModel):
-    stable_job_id: str
+    stable_job_id: str = Field(examples=[DEMO_STABLE_JOB_ID])
 
 
 class PreflightOut(BaseModel):
@@ -57,8 +66,11 @@ class PreflightOut(BaseModel):
 
 
 class ReportIn(BaseModel):
-    job_key: str
-    user_id: str
+    job_key: str = Field(examples=[DEMO_JOB_KEY])
+    user_id: str = Field(
+        examples=["you"],
+        description="distinct users; reporting twice as the same user counts once",
+    )
 
 
 class ReportOut(BaseModel):

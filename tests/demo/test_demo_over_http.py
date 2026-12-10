@@ -117,3 +117,21 @@ async def test_the_transcript_prints_ids_that_actually_resolve(settings, api) ->
 
     response = await api.post("/preflight", json={"stable_job_id": stable_job_id})
     assert response.status_code == 200, f"{stable_job_id} from the transcript does not resolve"
+
+
+async def test_the_openapi_examples_resolve(api) -> None:
+    """The ids Swagger UI pre-fills must work against a demo database.
+
+    They are hardcoded in `schemas.py` so that "Try it out" works on the first
+    click. Hardcoded ids rot; this is the test that makes them rot loudly
+    instead of in front of an audience.
+    """
+    schema = (await api.get("/openapi.json")).json()["components"]["schemas"]
+    stable_job_id = schema["PreflightIn"]["properties"]["stable_job_id"]["examples"][0]
+    job_key = schema["ReportIn"]["properties"]["job_key"]["examples"][0]
+
+    preflight = await api.post("/preflight", json={"stable_job_id": stable_job_id})
+    assert preflight.status_code == 200, f"{stable_job_id} does not resolve"
+
+    report = await api.post("/report", json={"job_key": job_key, "user_id": "u"})
+    assert report.status_code == 200, f"{job_key} does not resolve"
