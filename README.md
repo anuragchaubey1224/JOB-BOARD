@@ -93,6 +93,20 @@ make config      # every tuning number, with its provenance
 make sim         # recompute the cost argument above
 ```
 
+**The demo does not tear down.** When it finishes, the database and Redis still hold exactly
+what you just read, and it prints the `curl` commands — with real ids from that run — to poke
+it:
+
+```bash
+make demo && make serve
+curl localhost:8000/deck/demo-1      # the gated deck: closed jobs gone, reserves promoted
+curl localhost:8000/metrics          # §10, live
+open http://localhost:8000/docs      # every endpoint with schemas
+```
+
+The demo and the API gate with the same `jobs_shown`, so the transcript and the HTTP response
+agree about every number.
+
 **The demo stubs the network, and that is a decision.** A demo that really probed
 `linkedin.com` and three ATS boards would be slow, irreproducible, and rude to hosts that never
 agreed to be in anyone's README. Exactly one seam is replaced — `Fetcher.get` — and everything

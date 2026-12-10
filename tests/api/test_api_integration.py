@@ -57,7 +57,13 @@ async def seed(store, pool, *, n: int = 5, tuning: Tuning | None = None) -> None
                 source_class=SourceClass.HARD,
                 apply_url=f"https://linkedin.example/jobs/{i}",
             ),
-            next_check_at=NOW + timedelta(hours=1),
+            # Relative to the *real* clock, not to the frozen NOW above.
+            # Every test in this file reaches the store through an HTTP
+            # handler, and a handler has no test clock — it calls
+            # datetime.now(). Seeding a schedule from a fixed date made the
+            # whole file pass on the day it was written and start failing the
+            # next morning, with all five listings silently overdue.
+            next_check_at=datetime.now(UTC) + timedelta(hours=1),
         )
         await pool.execute(
             "INSERT INTO deck_item (deck_id, job_key, rank, is_reserve) VALUES ($1, $2, $3, $4)",

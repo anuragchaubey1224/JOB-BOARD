@@ -177,8 +177,14 @@ async def run(settings: Settings | None = None) -> list[str]:
         # -------------------------------------------------------------- 3. R2
         out += _rule("3 · the gate — one write removes a job for every user")
         await writer.rebuild_cache()
-        deck = await _deck(pool)
-        gate = LivenessGate(cache, store, jobs_shown=5)
+        # The same `jobs_shown` the API uses. Hardcoding 5 here while the
+        # API read 10 from config made `make demo` and `curl /deck/demo-1`
+        # disagree about `short`, which is the kind of discrepancy that eats
+        # ten minutes of a conversation.
+        shown_n = resolved.scale.jobs_shown
+        deck = await _deck(pool, jobs_shown=shown_n)
+        await _persist_deck(pool, deck)
+        gate = LivenessGate(cache, store, jobs_shown=shown_n)
         gated = await gate.filter_deck(deck)
         out += [
             "",
@@ -188,7 +194,8 @@ async def run(settings: Settings | None = None) -> list[str]:
             f"   promoted from reserve: {sum(1 for i in gated.items if i.promoted)}",
             f"    answered from: {gated.source.value}   verified: {gated.verified}",
             "",
-            "      " + "  ".join(i.job_key[:8] for i in gated.items),
+            "      "
+            + "  ".join((i.job_key[:8] + ("*" if i.promoted else "")) for i in gated.items),
             "",
             "    No per-user state was touched. The same write hides a job from one",
             "    deck or a hundred thousand at identical cost (§5.1).",
@@ -264,6 +271,9 @@ async def run(settings: Settings | None = None) -> list[str]:
             "    the dangerous error never happens, on no evidence at all.",
         ]
         out += await _hazard(store)
+
+        # ---------------------------------------------------- 7. over HTTP
+        out += await _try_it_yourself(pool)
 
     finally:
         await redis.aclose()
@@ -349,14 +359,44 @@ async def _feed_batching_note(pool: object, feed_reads: int) -> list[str]:
     ]
 
 
-async def _deck(pool: object) -> list[DeckItem]:
+DECK_ID = "demo-1"
+
+
+async def _persist_deck(pool: object, deck: list[DeckItem]) -> None:
+    """Write the deck so `GET /deck/demo-1` has something to serve.
+
+    The demo used to build this in memory and hand it straight to the gate,
+    which was enough to *print* the transcript and left the API's headline
+    endpoint returning 404 against the demo's own data. §4.6 is explicit that
+    deck tables belong to the platform rather than to this system — but the
+    seam has to be populated for anyone to see the gate work over HTTP.
+    """
+    await pool.executemany(  # type: ignore[attr-defined]
+        "INSERT INTO deck_item (deck_id, job_key, rank, is_reserve) "
+        "VALUES ($1, $2, $3, $4) ON CONFLICT (deck_id, job_key) DO NOTHING",
+        [(DECK_ID, i.job_key, i.rank, i.is_reserve) for i in deck],
+    )
+
+
+#: Spare jobs past `jobs_shown`, as a share of it. §4.6's reserve exists so a
+#: removal does not leave a short deck; too small and `short` rises the first
+#: time anything closes.
+RESERVE_RATIO = 0.5
+
+
+async def _deck(pool: object, *, jobs_shown: int) -> list[DeckItem]:
     """Ranked by impressions, which is how a deck is actually built: the most
     shown job first. The reserve is the tail, as §4.6 describes."""
+    size = jobs_shown + max(1, round(jobs_shown * RESERVE_RATIO))
     rows = await pool.fetch(  # type: ignore[attr-defined]
         "SELECT job_key, sum(impressions) AS imp FROM listing_liveness "
-        "GROUP BY job_key ORDER BY imp DESC LIMIT 8"
+        "GROUP BY job_key ORDER BY imp DESC LIMIT $1",
+        size,
     )
-    return [DeckItem(job_key=r["job_key"], rank=i, is_reserve=i >= 5) for i, r in enumerate(rows)]
+    return [
+        DeckItem(job_key=r["job_key"], rank=i, is_reserve=i >= jobs_shown)
+        for i, r in enumerate(rows)
+    ]
 
 
 async def _a_clickable_listing(pool: object, shown: list[str]) -> tuple[str, str, str]:
@@ -385,6 +425,49 @@ async def _an_open_job(pool: object) -> str:
 async def _policy_lookup(store: PostgresLivenessStore):
     policies = {p.source: p for p in await store.source_policies()}
     return lambda source: policies[source]
+
+
+async def _try_it_yourself(pool: object) -> list[str]:
+    """Everything above just ran against a database that is still there.
+
+    The demo deliberately does not tear down: `make serve` picks up exactly
+    this state, so the same system can be poked over HTTP with real ids
+    instead of described. The ids below are read back out of the database, so
+    they are correct for *this* run rather than copied from an older one.
+    """
+    listing = await pool.fetchrow(  # type: ignore[attr-defined]
+        "SELECT l.stable_job_id FROM listing_liveness l "
+        "JOIN source_policy sp ON sp.source = l.source "
+        "WHERE l.state = 0 AND sp.source_class <> 0 "
+        "ORDER BY l.impressions DESC LIMIT 1"
+    )
+    job = await pool.fetchval(  # type: ignore[attr-defined]
+        "SELECT job_key FROM job_liveness WHERE state <> 1 ORDER BY job_key LIMIT 1"
+    )
+    lines = _rule("7 · the same state, over HTTP")
+    lines += [
+        "",
+        "    Nothing was torn down. `make serve` serves exactly what you just read:",
+        "",
+        f"      curl localhost:8000/deck/{DECK_ID}",
+        "          the gated deck — closed jobs already removed, reserves promoted",
+        "",
+        "      curl -X POST localhost:8000/preflight \\",
+        '           -H "content-type: application/json" \\',
+        f'           -d \'{{"stable_job_id": "{listing["stable_job_id"]}"}}\'',
+        "          a click: verified synchronously, and the verdict is written back",
+        "",
+        "      curl -X POST localhost:8000/report \\",
+        '           -H "content-type: application/json" \\',
+        f'           -d \'{{"job_key": "{job}", "user_id": "you"}}\'',
+        "          report it twice with different user_ids and it closes, no probe",
+        "",
+        "      curl localhost:8000/metrics        §10, live",
+        "      open http://localhost:8000/docs    every endpoint, with schemas",
+        "",
+        "    Run `make demo` again to reset to this exact state.",
+    ]
+    return lines
 
 
 async def _hazard(store: PostgresLivenessStore) -> list[str]:

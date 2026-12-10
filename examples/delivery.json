@@ -48,6 +48,34 @@
           }
         },
         {
+          "stable_job_id": "gh0000000000004",
+          "code": "gh000000",
+          "apply_url": "https://job-boards.greenhouse.io/lumentide/jobs/8810000001",
+          "company": "Lumentide",
+          "job_title": "Staff Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000004",
+            "clean_title": "Staff Engineer",
+            "date_posted": "2026-10-02T10:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "gh0000000000005",
+          "code": "gh000000",
+          "apply_url": "https://job-boards.greenhouse.io/lumentide/jobs/8810000002",
+          "company": "Lumentide",
+          "job_title": "Security Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "greenhouse",
+            "job_id": "gh0000000000005",
+            "clean_title": "Security Engineer",
+            "date_posted": "2026-10-02T10:00:00Z"
+          }
+        },
+        {
           "stable_job_id": "as0000000000001",
           "code": "as000000",
           "apply_url": "https://jobs.ashbyhq.com/pinecrest/9bb335d1-9f05-4034-aee9-e62a9b3dcf97/application",
@@ -59,6 +87,20 @@
             "job_id": "as0000000000001",
             "clean_title": "ML Engineer",
             "date_posted": "2026-12-01T09:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "as0000000000002",
+          "code": "as000000",
+          "apply_url": "https://jobs.ashbyhq.com/pinecrest/7aa112c0-1f2e-4a31-b8c4-1d9e2f3a4b5c/application",
+          "company": "Pinecrest Bank",
+          "job_title": "Data Scientist",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "as0000000000002",
+            "clean_title": "Data Scientist",
+            "date_posted": "2026-11-18T09:00:00Z"
           }
         },
         {
@@ -147,6 +189,34 @@
           }
         },
         {
+          "stable_job_id": "li0000000000004",
+          "code": "li000000",
+          "apply_url": "https://www.linkedin.com/jobs/view/4400000004/",
+          "company": "Caldera Systems",
+          "job_title": "Data Analyst",
+          "location": "Gurugram, Haryana, India (Onsite)",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "li0000000000004",
+            "clean_title": "Data Analyst",
+            "date_posted": "2026-10-20T11:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "li0000000000005",
+          "code": "li000000",
+          "apply_url": "https://www.linkedin.com/jobs/view/4400000005/",
+          "company": "Verdant Health",
+          "job_title": "DevOps Engineer",
+          "location": "Gurugram, Haryana, India (Onsite)",
+          "job_metadata": {
+            "source": "linkedin_vendor",
+            "job_id": "li0000000000005",
+            "clean_title": "DevOps Engineer",
+            "date_posted": "2026-09-05T11:00:00Z"
+          }
+        },
+        {
           "stable_job_id": "un0000000000001",
           "code": "un000000",
           "apply_url": "https://unstop.com/jobs/ai-intern-123456",
@@ -161,6 +231,34 @@
           }
         },
         {
+          "stable_job_id": "un0000000000002",
+          "code": "un000000",
+          "apply_url": "https://unstop.com/jobs/frontend-intern-778899",
+          "company": "Caldera Systems",
+          "job_title": "Frontend Intern",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "un0000000000002",
+            "clean_title": "Frontend Intern",
+            "date_posted": "2026-11-25T00:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "in0000000000001",
+          "code": "in000000",
+          "apply_url": "https://internshala.com/internship/detail/sde-intern-55123",
+          "company": "Verdant Health",
+          "job_title": "Software Intern",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "internshala",
+            "job_id": "in0000000000001",
+            "clean_title": "Software Intern",
+            "date_posted": "2026-12-02T00:00:00Z"
+          }
+        },
+        {
           "stable_job_id": "cp0000000000001",
           "code": "cp000000",
           "apply_url": "https://careers.fernhollow.ai/openings/42",
@@ -172,6 +270,20 @@
             "job_id": "cp0000000000001",
             "clean_title": "Research Engineer",
             "date_posted": "2026-10-01T00:00:00Z"
+          }
+        },
+        {
+          "stable_job_id": "cp0000000000002",
+          "code": "cp000000",
+          "apply_url": "https://jobs.caldera.sh/postings/7",
+          "company": "Caldera Systems",
+          "job_title": "Compiler Engineer",
+          "location": "Remote",
+          "job_metadata": {
+            "source": "digest",
+            "job_id": "cp0000000000002",
+            "clean_title": "Compiler Engineer",
+            "date_posted": "2026-11-11T00:00:00Z"
           }
         }
       ]

@@ -8,6 +8,8 @@ somebody remembered to re-read it.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from liveness.demo import DELIVERY, SCRIPT, ScriptedHosts, run
@@ -52,15 +54,21 @@ async def test_it_can_be_run_twice_and_say_the_same_thing(settings) -> None:
 
 
 async def test_the_duplicate_pair_collapses(transcript) -> None:
-    assert "12 listings  ->  11 jobs" in find(transcript, "listings  ->")
-    assert "(1 collapsed as duplicates)" in find(transcript, "collapsed as duplicates")
+    """One employer, two spellings, two sources — one job_key. Asserted as a
+    relationship rather than a literal count, so growing the demo payload does
+    not break a test about identity."""
+    line = find(transcript, "listings  ->")
+    listings, jobs = (int(n) for n in re.findall(r"(\d+) listings  ->  (\d+) jobs", line)[0])
+    assert listings > jobs, "nothing collapsed"
+    assert f"({listings - jobs} collapsed as duplicates)" in line
 
 
 async def test_tier_a_costs_one_request_per_board_not_per_listing(transcript) -> None:
     """§6's claim, and the reason 8.5% of listings are nearly free to keep
     fresh. Three Northwind requisitions, one feed read."""
     line = find(transcript, "Tier-A listings cost")
-    assert "5 Tier-A listings cost 3 feed reads" in line
+    tier_a, reads = (int(n) for n in re.findall(r"(\d+) Tier-A listings cost (\d+)", line)[0])
+    assert reads < tier_a, "a feed read per listing is not batching"
     assert "all 3 Northwind requisitions came from one call" in find(
         transcript, "Northwind requisitions"
     )
@@ -69,7 +77,8 @@ async def test_tier_a_costs_one_request_per_board_not_per_listing(transcript) ->
 async def test_absence_from_a_feed_closes_a_listing(transcript) -> None:
     """The Greenhouse board lists two of the three requisitions we hold, so
     the third is closed by absence — the only evidence that proves closure."""
-    assert "closed: 1" in find(transcript, "verdicts written")
+    line = find(transcript, "verdicts written")
+    assert int(re.search(r"closed: (\d+)", line).group(1)) >= 1
 
 
 async def test_the_sweep_verifies_more_listings_than_it_makes_requests(
@@ -85,10 +94,17 @@ async def test_the_sweep_verifies_more_listings_than_it_makes_requests(
 async def test_a_click_removes_the_job_from_the_deck(transcript) -> None:
     """R2, visible: the clicked job is in the deck before and gone after, and
     a reserve took its place."""
+    from liveness.config import load_settings
+
+    shown = load_settings().scale.jobs_shown
     before = find(transcript, "ranked by impressions")
     after = find(transcript, "promoted from reserve — *")
-    assert "5 shown" in before
-    assert "1 promoted from reserve" in after
+    assert f"->  {shown} shown" in before, (
+        "the demo must gate with the same jobs_shown the API is configured for, "
+        "or `make demo` and `curl /deck/demo-1` disagree about `short`"
+    )
+    promoted = int(re.search(r"(\d+) promoted from reserve", after).group(1))
+    assert promoted >= 1
 
 
 async def test_preflight_catches_a_job_that_died_after_the_sweep(transcript) -> None:
