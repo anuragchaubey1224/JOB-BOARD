@@ -40,6 +40,7 @@ class DeckOut(BaseModel):
 #: these stay correct across runs, and Swagger UI's "Try it out" works on the
 #: first click instead of asking an interviewer to go and find an id.
 #: `test_the_openapi_examples_resolve` fails if they ever stop resolving.
+DEMO_DECK_ID = "demo-1"
 DEMO_STABLE_JOB_ID = "cp0000000000002"
 DEMO_JOB_KEY = "11c8d2d8a447e59c"
 

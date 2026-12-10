@@ -32,7 +32,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from liveness.adapters.ingest import ingest
-from liveness.config import Settings, load_settings
+from liveness.config import ScaleSettings, Settings, load_settings
 from liveness.domain.models import DeckItem
 from liveness.gate.gate import LivenessGate
 from liveness.metrics.hazard import fit, render
@@ -181,10 +181,9 @@ async def run(settings: Settings | None = None) -> list[str]:
         # API read 10 from config made `make demo` and `curl /deck/demo-1`
         # disagree about `short`, which is the kind of discrepancy that eats
         # ten minutes of a conversation.
-        shown_n = resolved.scale.jobs_shown
-        deck = await _deck(pool, jobs_shown=shown_n)
+        deck = await _deck(pool, resolved.scale)
         await _persist_deck(pool, deck)
-        gate = LivenessGate(cache, store, jobs_shown=shown_n)
+        gate = LivenessGate(cache, store, jobs_shown=resolved.scale.jobs_shown)
         gated = await gate.filter_deck(deck)
         out += [
             "",
@@ -378,23 +377,23 @@ async def _persist_deck(pool: object, deck: list[DeckItem]) -> None:
     )
 
 
-#: Spare jobs past `jobs_shown`, as a share of it. §4.6's reserve exists so a
-#: removal does not leave a short deck; too small and `short` rises the first
-#: time anything closes.
-RESERVE_RATIO = 0.5
-
-
-async def _deck(pool: object, *, jobs_shown: int) -> list[DeckItem]:
+async def _deck(pool: object, scale: ScaleSettings) -> list[DeckItem]:
     """Ranked by impressions, which is how a deck is actually built: the most
-    shown job first. The reserve is the tail, as §4.6 describes."""
-    size = jobs_shown + max(1, round(jobs_shown * RESERVE_RATIO))
+    shown job first. The reserve is the tail, as §4.6 describes.
+
+    Both numbers come from configuration. `deck_size` was declared in
+    `config.py` — with a validator, a `reserve_per_deck` property and a §4.6
+    reference — and nothing read it, which makes `liveness config` print a
+    number that changes nothing. A knob no code consults is worse than no
+    knob: it invites someone to turn it.
+    """
     rows = await pool.fetch(  # type: ignore[attr-defined]
         "SELECT job_key, sum(impressions) AS imp FROM listing_liveness "
         "GROUP BY job_key ORDER BY imp DESC LIMIT $1",
-        size,
+        scale.deck_size,
     )
     return [
-        DeckItem(job_key=r["job_key"], rank=i, is_reserve=i >= jobs_shown)
+        DeckItem(job_key=r["job_key"], rank=i, is_reserve=i >= scale.jobs_shown)
         for i, r in enumerate(rows)
     ]
 

@@ -48,6 +48,36 @@ async def connect(dsn: str, *, min_size: int = 2, max_size: int = 10) -> asyncpg
     return pool
 
 
+#: `priority = impressions x P(closed since the last check)`, the ordering in
+#: `scheduler.policy.priority`, written in SQL so the queue and the simulator
+#: rank listings the same way.
+#:
+#: **Computed, not stored.** `listing_liveness` used to carry a `priority`
+#: column with an index on it, and both `ORDER BY`s read it -- but nothing
+#: ever wrote it, so every row held the `DEFAULT 0` and the queue silently
+#: degraded to its tiebreaker. The sim proved a cost argument the database did
+#: not implement. Storing the number would bring that failure back in a
+#: slower form: it depends on `now()` and on impressions that move between
+#: probes, so a stored copy is stale the moment it is written.
+#:
+#: A never-checked listing gets its full impressions: no evidence at all is
+#: maximal expected harm, which is why the long tail of a rate-limited source
+#: reaches the head of the queue instead of waiting behind rows already known.
+#:
+#: The cost is that no index can serve this ordering; the due set per source
+#: per cycle is sorted instead. At this system's stated scale that set is
+#: hundreds of rows. Revisit if a single source ever has ~1e5 due at once.
+_PRIORITY_SQL = """
+    CASE
+      WHEN last_checked_at IS NULL THEN impressions::double precision
+      ELSE impressions * (1 - exp(
+             -(coalesce((SELECT lambda_per_day FROM source_policy WHERE source = $1), 0.02)
+               / 86400.0)
+             * extract(epoch FROM ($2 - last_checked_at))))
+    END
+"""
+
+
 class PostgresLivenessStore:
     """Implements `ports.LivenessStore`."""
 
@@ -432,14 +462,14 @@ class PostgresLivenessStore:
         """
         moment = now or datetime.now(UTC)
         rows = await self._pool.fetch(
-            """
+            f"""
             WITH claimed AS (
                 SELECT stable_job_id
                 FROM listing_liveness
                 WHERE state <> 1
                   AND source = $1
                   AND next_check_at <= $2
-                ORDER BY priority DESC, next_check_at
+                ORDER BY {_PRIORITY_SQL} DESC, next_check_at
                 LIMIT $3
                 FOR UPDATE SKIP LOCKED
             ),
@@ -451,7 +481,7 @@ class PostgresLivenessStore:
                 RETURNING l.stable_job_id, l.job_key, l.source, l.apply_url,
                           l.ats_board, l.ats_req_id, l.etag, l.last_modified,
                           l.impressions, l.consecutive_fail, l.state,
-                          l.last_checked_at, l.priority
+                          l.last_checked_at
             )
             -- The CTE above picks the right rows but RETURNING yields them in
             -- whatever order the update happened to touch them, and the order
@@ -466,7 +496,12 @@ class PostgresLivenessStore:
                    sp.source_class
             FROM leased
             LEFT JOIN source_policy sp ON sp.source = leased.source
-            ORDER BY leased.priority DESC, leased.stable_job_id
+            ORDER BY {
+                _PRIORITY_SQL.replace("last_checked_at", "leased.last_checked_at").replace(
+                    "impressions", "leased.impressions"
+                )
+            } DESC,
+                     leased.stable_job_id
             """,
             source,
             moment,
@@ -505,7 +540,16 @@ class PostgresLivenessStore:
               (SELECT count(*) FROM listing_liveness)                   AS listings_total,
               (SELECT count(*) FROM job_liveness WHERE state = 0)       AS jobs_open,
               (SELECT count(*) FROM job_liveness WHERE state = 1)       AS jobs_closed,
-              (SELECT count(*) FROM job_liveness WHERE state = 2)       AS jobs_uncertain,
+              -- Uncertain is every job we cannot vouch for, which includes
+              -- those with no `job_liveness` row at all: a job whose listings
+              -- were never probed has produced no evidence, and no evidence
+              -- is the definition of UNCERTAIN (§4.3), not a reason to leave
+              -- it out of the count. Counting only the rows that exist made
+              -- `jobs_by_state` sum to less than `jobs_total` and understated
+              -- uncertainty -- the one direction a liveness metric must never
+              -- round in its own favour.
+              (SELECT count(*) FROM job j LEFT JOIN job_liveness jl USING (job_key)
+                WHERE jl.state = 2 OR jl.job_key IS NULL)                AS jobs_uncertain,
               (SELECT count(*) FROM listing_liveness
                 WHERE state <> 1 AND next_check_at < $1)                AS overdue,
               (SELECT coalesce(percentile_cont(0.95) WITHIN GROUP (

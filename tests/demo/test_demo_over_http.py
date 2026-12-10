@@ -126,7 +126,8 @@ async def test_the_openapi_examples_resolve(api) -> None:
     click. Hardcoded ids rot; this is the test that makes them rot loudly
     instead of in front of an audience.
     """
-    schema = (await api.get("/openapi.json")).json()["components"]["schemas"]
+    spec = (await api.get("/openapi.json")).json()
+    schema = spec["components"]["schemas"]
     stable_job_id = schema["PreflightIn"]["properties"]["stable_job_id"]["examples"][0]
     job_key = schema["ReportIn"]["properties"]["job_key"]["examples"][0]
 
@@ -135,3 +136,42 @@ async def test_the_openapi_examples_resolve(api) -> None:
 
     report = await api.post("/report", json={"job_key": job_key, "user_id": "u"})
     assert report.status_code == 200, f"{job_key} does not resolve"
+
+    # The path parameter too. `demo.py` cannot import `api` — the layering
+    # test forbids it — so the deck id is spelled in both places. This is
+    # what stops the two drifting apart.
+    param = next(
+        p for p in spec["paths"]["/deck/{deck_id}"]["get"]["parameters"] if p["name"] == "deck_id"
+    )
+    deck_id = param.get("example") or param["schema"].get("example")
+    assert deck_id == DECK_ID, f"Swagger pre-fills {deck_id!r}, the demo builds {DECK_ID!r}"
+    assert (await api.get(f"/deck/{deck_id}")).status_code == 200
+
+
+async def test_the_state_counts_account_for_every_job(api) -> None:
+    """`jobs_by_state` must sum to `jobs_total`.
+
+    It did not. A job whose listings were never probed has no `job_liveness`
+    row, and the counts only looked at rows that existed — so six never-probed
+    jobs appeared in `jobs_total` and in no bucket. The totals disagreed, and
+    they disagreed by *understating uncertainty*, which is the one direction
+    this system must never round in its own favour.
+    """
+    body = (await api.get("/metrics")).json()
+    by_state = body["jobs_by_state"]
+    assert sum(by_state.values()) == body["jobs_total"], (
+        f"{body['jobs_total']} jobs but the buckets hold {sum(by_state.values())}"
+    )
+
+
+async def test_a_job_that_was_never_probed_counts_as_uncertain(api, pool) -> None:
+    """Not merely unaccounted for: UNCERTAIN is what no evidence means."""
+    never_probed = await pool.fetchval(
+        "SELECT count(*) FROM job j LEFT JOIN job_liveness jl USING (job_key) "
+        "WHERE jl.job_key IS NULL"
+    )
+    if not never_probed:
+        pytest.skip("this demo run probed everything; nothing to assert")
+
+    body = (await api.get("/metrics")).json()
+    assert body["jobs_by_state"]["uncertain"] >= never_probed

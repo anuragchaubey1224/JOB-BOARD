@@ -30,6 +30,11 @@ make up          # starts postgres + redis, waits until both are healthy
 and falls back to `venv` + `pip` when it is not. Either way the result is a
 `.venv` in the project root.
 
+**No `.env` is needed.** Every setting has a working default. `.env.example`
+documents all of them and exists to be copied only if you want to override
+something; a name that matches no setting makes the process refuse to start
+rather than be ignored in silence.
+
 ---
 
 ## 3. The fastest way to see it work
@@ -171,6 +176,7 @@ the README is never taken on trust.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `Cannot connect to the Docker daemon` | Docker Desktop is not running | start Docker, then retry |
 | `postgres unavailable ... Run make up` | containers not running | `make up` |
 | Tests skip instead of running | same | `make up` |
 | Port 55432 or 56379 in use | something else grabbed it | stop it, or edit `docker-compose.yml` |

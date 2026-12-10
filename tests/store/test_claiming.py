@@ -125,14 +125,48 @@ async def test_claiming_is_scoped_to_one_source(store) -> None:
 async def test_the_highest_priority_work_is_claimed_first(store, pool) -> None:
     """Priority is expected harm — impressions times the chance of having
     closed since the last check. Claiming in that order is what makes a budget
-    smaller than the corpus still cover most of what users see."""
+    smaller than the corpus still cover most of what users see.
+
+    **This test used to write `priority` itself**, which is how a column that
+    production never wrote survived review: the test supplied the one input
+    the system did not. It now sets only what the sweeper really has —
+    impressions, and when the row was last checked — so the ordering has to
+    come out of the data rather than out of the fixture.
+    """
     await seed_many(store, 5)
+    # All checked at the same moment, so impressions alone decide.
     await pool.execute(
-        "UPDATE listing_liveness SET priority = substring(stable_job_id from '[0-9]+$')::real"
+        "UPDATE listing_liveness SET impressions = substring(stable_job_id from '[0-9]+$')::int, "
+        "last_checked_at = $1",
+        NOW - timedelta(days=7),
     )
 
     claimed = await store.claim_due("linkedin", limit=2, lease_s=300, now=NOW)
-    assert [listing.stable_job_id for listing in claimed] == ["linkedin:4", "linkedin:3"]
+    assert [c.listing.stable_job_id for c in claimed] == ["linkedin:4", "linkedin:3"]
+
+
+async def test_a_listing_never_checked_outranks_one_just_checked(store, pool) -> None:
+    """No evidence is maximal expected harm.
+
+    A listing nobody has ever probed gets its full impressions, so the long
+    tail of a rate-limited source reaches the head of the queue instead of
+    queueing behind rows whose state is already known. A popular listing
+    checked a minute ago has almost no chance of having closed since, however
+    popular it is — which is why 10,000 impressions can rank below 1.
+    """
+    await seed_many(store, 2)
+    await pool.execute(
+        "UPDATE listing_liveness SET impressions = 10000, last_checked_at = $1 "
+        "WHERE stable_job_id = 'linkedin:0'",
+        NOW - timedelta(minutes=1),
+    )
+    await pool.execute(
+        "UPDATE listing_liveness SET impressions = 1, last_checked_at = NULL "
+        "WHERE stable_job_id = 'linkedin:1'"
+    )
+
+    claimed = await store.claim_due("linkedin", limit=2, lease_s=300, now=NOW)
+    assert [c.listing.stable_job_id for c in claimed] == ["linkedin:1", "linkedin:0"]
 
 
 async def test_the_batch_comes_back_in_priority_order_not_update_order(store, pool) -> None:
@@ -151,18 +185,14 @@ async def test_the_batch_comes_back_in_priority_order_not_update_order(store, po
     """
     await seed_many(store, 20)
     await pool.execute(
-        "UPDATE listing_liveness SET priority = substring(stable_job_id from '[0-9]+$')::real"
+        "UPDATE listing_liveness SET impressions = substring(stable_job_id from '[0-9]+$')::int, "
+        "last_checked_at = $1",
+        NOW - timedelta(days=7),
     )
 
     claimed = await store.claim_due("linkedin", limit=20, lease_s=300, now=NOW)
-    priorities = [
-        await pool.fetchval(
-            "SELECT priority FROM listing_liveness WHERE stable_job_id = $1",
-            claim.listing.stable_job_id,
-        )
-        for claim in claimed
-    ]
-    assert priorities == sorted(priorities, reverse=True)
+    impressions = [claim.impressions for claim in claimed]
+    assert impressions == sorted(impressions, reverse=True)
 
 
 async def test_nothing_due_claims_nothing(store) -> None:
@@ -187,4 +217,4 @@ async def test_a_claimed_listing_carries_what_a_probe_needs(store) -> None:
     assert claim.impressions == 0
     assert claim.consecutive_fail == 0
     probe_fields = set(type(claim.listing).__dataclass_fields__)
-    assert not probe_fields & {"priority", "impressions", "consecutive_fail"}
+    assert not probe_fields & {"impressions", "consecutive_fail"}

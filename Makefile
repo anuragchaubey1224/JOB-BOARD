@@ -62,8 +62,8 @@ demo: ## clean checkout to a working demonstration (starts what it needs)
 metrics: ## print the §10 table (needs `make up`)
 	$(PY) -m liveness metrics
 
-fit-hazard: ## fit lambda per source from probe_log; --write to apply
-	$(PY) -m liveness fit-hazard
+fit-hazard: ## fit lambda per source from probe_log; WRITE=1 to apply
+	$(PY) -m liveness fit-hazard $(if $(WRITE),--write,)
 
 ingest: ## load a delivery: make ingest FILE=examples/delivery.json
 	$(PY) -m liveness ingest $(or $(FILE),examples/delivery.json)

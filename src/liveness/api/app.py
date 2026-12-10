@@ -16,10 +16,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Request
 
 from liveness.api.runtime import Runtime, build
 from liveness.api.schemas import (
+    DEMO_DECK_ID,
     DeckOut,
     MetricsOut,
     PreflightIn,
@@ -50,6 +51,23 @@ def get_runtime(request: Request) -> Runtime:
 #: Handlers ask for this and get whatever the app was built with. The seam
 #: that lets the whole surface be tested against an in-process store.
 Rt = Annotated[Runtime, Depends(get_runtime)]
+
+#: Swagger UI's "Try it out" pre-fills this box with the id `make demo`
+#: produces. Without it the field opens empty and the first Execute of a
+#: demonstration fails validation instead of showing the gate working.
+#:
+#: **`example=` is deprecated in FastAPI, and is still the right call here.**
+#: It emits `example` on the *parameter*, which is what Swagger UI reads to
+#: populate the input. The replacement, `examples=[...]`, emits
+#: `schema.examples`, which Swagger UI does not use to pre-fill — so the
+#: current spelling would compile, pass review, and silently put the empty
+#: box back. A `default` would pre-fill too, but only by making a required
+#: path parameter optional, which is a worse lie than a deprecation warning.
+#:
+#: Module level, not inside `create_app`: `from __future__ import annotations`
+#: turns the handler's annotation into a string, and a name local to the
+#: factory is not in scope when FastAPI resolves it.
+DeckId = Annotated[str, Path(example=DEMO_DECK_ID, description="a stored deck's id")]
 
 
 def create_app(runtime: Runtime | None = None) -> FastAPI:
@@ -87,7 +105,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         return {"status": "ok", "jobs": metrics.jobs_total}
 
     @app.get("/deck/{deck_id}", response_model=DeckOut)
-    async def deck(deck_id: str, rt: Rt) -> DeckOut:
+    async def deck(deck_id: DeckId, rt: Rt) -> DeckOut:
         items = await rt.store.deck(deck_id)
         if not items:
             raise HTTPException(status_code=404, detail=f"no deck {deck_id!r}")
