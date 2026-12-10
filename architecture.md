@@ -156,9 +156,13 @@ CREATE TABLE listing_liveness (
     last_modified     TEXT,
 
     posted_at         TIMESTAMPTZ,
-    impressions       INTEGER     NOT NULL DEFAULT 0,
-    priority          REAL        NOT NULL DEFAULT 0
+    impressions       INTEGER     NOT NULL DEFAULT 0
 );
+-- There is deliberately no `priority` column. Priority is a function of
+-- `now()` and of impressions that move between probes, so any stored copy is
+-- stale the moment it is written -- and a column nothing maintains reads as
+-- correct while the queue silently falls through to its tiebreaker. It is
+-- computed in the claim query instead.
 
 -- the scheduler's only hot query; closed listings are excluded from the index entirely
 CREATE INDEX listing_due_idx ON listing_liveness (next_check_at)
@@ -352,10 +356,17 @@ Claim query — no queue infrastructure needed:
 SELECT stable_job_id, apply_url, source, etag, last_modified
 FROM listing_liveness
 WHERE state <> 1 AND next_check_at < now() AND source = $1
-ORDER BY priority DESC
+ORDER BY CASE
+           WHEN last_checked_at IS NULL THEN impressions      -- no evidence = maximal harm
+           ELSE impressions * (1 - exp(-(lambda/86400) * age_seconds))
+         END DESC
 LIMIT $2
 FOR UPDATE SKIP LOCKED;
 ```
+
+The ordering expression is §7.2's `priority`, computed here rather than read
+from a stored column: it depends on `now()`, so there is no value that could
+be written once and stay true.
 
 **Why `SKIP LOCKED` and not Celery/SQS.** Many workers can claim disjoint batches safely with
 one query against a table that already exists. Adding a broker would add an operational
